@@ -1,4 +1,4 @@
-"""HTTP boundary between microphone transcription and the presentation pipeline."""
+"""HTTP boundary between microphone transcription, auth, saved projects, and the presentation pipeline."""
 
 import importlib.util
 import json
@@ -9,16 +9,43 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 
-from auth import AUTH_SESSION_TTL_DAYS, AuthManager, GUEST_COOKIE, OAUTH_STATE_COOKIE, SESSION_COOKIE
+from auth import (
+    AUTH_SESSION_TTL_DAYS,
+    AuthManager,
+    AuthValidationError,
+    EmailAlreadyExistsError,
+    GUEST_COOKIE,
+    InvalidCredentialsError,
+    OAUTH_STATE_COOKIE,
+    SESSION_COOKIE,
+)
 from communication.events import TranscriptEvent
-from config import CF_WORKER_URL, DATABASE_URL, DEEPSEEK_API_KEY, FFMPEG_PATH, GEMINI_API_KEY, GOOGLE_REDIRECT_URI, HF_TOKEN, HF_VIDEO_SPACE, POLLINATIONS_API_KEY, PPT_MASTER_ROOT, PRESENTATION_PORT, SARVAM_API_KEY, SARVAM_STT_MODEL, VIDEO_ENABLED
 from communication.sarvam_realtime import SarvamRealtimeBridge
+from config import (
+    CF_WORKER_URL,
+    DATABASE_URL,
+    DEEPSEEK_API_KEY,
+    FFMPEG_PATH,
+    GEMINI_API_KEY,
+    GOOGLE_REDIRECT_URI,
+    HF_TOKEN,
+    HF_VIDEO_SPACE,
+    POLLINATIONS_API_KEY,
+    PPT_MASTER_ROOT,
+    PRESENTATION_PORT,
+    SARVAM_API_KEY,
+    SARVAM_STT_MODEL,
+    VIDEO_ENABLED,
+)
 from multimedia.providers.sarvam_stt import transcribe_audio
 from multimedia.video_renderer import resolve_ffmpeg_executable
-from presentation_generator.ppt_master_adapter import PptMasterAdapter
 from presentation_context import normalize_output_language
+from presentation_cover import is_cover_scene
+from presentation_generator.ppt_master_adapter import PptMasterAdapter
+from presentation_generator.scene_images import resolve_scene_image_path
+from projects import ProjectManager
 from reliability import failure
 from rendering import render_presentation
 from session import session_summary
@@ -39,27 +66,45 @@ def ppt_master_status() -> str:
     return "ready" if adapter.scripts.is_dir() else "unavailable"
 
 
-def start_communication_server(session_manager, host: str = "127.0.0.1", port: int = PRESENTATION_PORT, block: bool = True, auth_manager: AuthManager | None = None):
-    """Serve the microphone transcription client and presentation pipeline."""
+def start_communication_server(
+    session_manager,
+    host: str = "127.0.0.1",
+    port: int = PRESENTATION_PORT,
+    block: bool = True,
+    auth_manager: AuthManager | None = None,
+    project_manager: ProjectManager | None = None,
+):
+    """Serve the microphone transcription client, auth, projects, and presentation pipeline."""
     if not DEEPSEEK_API_KEY:
         raise RuntimeError("DEEPSEEK_API_KEY is missing. Add it to .env before starting the application.")
 
     auth = auth_manager or AuthManager()
+    projects = project_manager or ProjectManager()
     realtime_bridge = SarvamRealtimeBridge() if SARVAM_API_KEY else None
     if realtime_bridge and not realtime_bridge.start():
         realtime_bridge = None
-    server = ThreadingHTTPServer((host, port), make_request_handler(session_manager, realtime_bridge, auth))
+    server = ThreadingHTTPServer(
+        (host, port),
+        make_request_handler(session_manager, realtime_bridge, auth, projects),
+    )
     server.sarvam_realtime_bridge = realtime_bridge
     server.auth_manager = auth
+    server.project_manager = projects
     LOGGER.info("Presentation server listening on http://%s:%s", host, port)
     if block:
         server.serve_forever()
     return server
 
 
-def make_request_handler(session_manager, realtime_bridge=None, auth_manager: AuthManager | None = None):
+def make_request_handler(
+    session_manager,
+    realtime_bridge=None,
+    auth_manager: AuthManager | None = None,
+    project_manager: ProjectManager | None = None,
+):
     """Create a handler with access to the session-scoped presentation pipeline."""
     auth = auth_manager or AuthManager()
+    projects = project_manager or ProjectManager()
 
     class CommunicationHandler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -92,8 +137,10 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                     "ppt_master": ppt_status,
                     "auth": {
                         "google_configured": auth.google_configured,
+                        "email_auth_configured": auth.email_auth_configured,
                         "auth_required": auth.auth_required,
                         "database_backed": auth.database_backed,
+                        "projects_database_backed": projects.database_backed,
                     },
                     "multimedia": {
                         "enabled": VIDEO_ENABLED or hf_client_ready,
@@ -117,7 +164,9 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                 return
 
             if path == "/auth/me":
-                self.send_json(auth.status_payload(auth_state), extra_headers={"Cache-Control": "no-store"})
+                payload = auth.status_payload(auth_state)
+                payload["projects_database_backed"] = projects.database_backed
+                self.send_json(payload, extra_headers={"Cache-Control": "no-store"})
                 return
 
             if path == "/login":
@@ -186,20 +235,64 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                 )
                 return
 
+            if path == "/projects":
+                if not self._require_api_auth(auth_state):
+                    return
+                user_id = self._effective_user_id(auth_state)
+                try:
+                    listed = projects.list_projects(user_id)
+                except Exception:
+                    LOGGER.exception("Projects list failed")
+                    self.send_json(failure("projects", "Could not load saved projects", retryable=True), HTTPStatus.SERVICE_UNAVAILABLE)
+                    return
+                self.send_json({
+                    "projects": listed,
+                    "database_backed": projects.database_backed,
+                }, extra_headers={"Cache-Control": "no-store"})
+                return
+
+            if path.startswith("/projects/") and path.count("/") == 2:
+                if not self._require_api_auth(auth_state):
+                    return
+                project_id = unquote(path.removeprefix("/projects/").strip("/"))
+                try:
+                    project = projects.get_project(project_id, self._effective_user_id(auth_state))
+                except Exception:
+                    LOGGER.exception("Project get failed")
+                    self.send_json(failure("projects", "Could not load project", retryable=True), HTTPStatus.SERVICE_UNAVAILABLE)
+                    return
+                if not project:
+                    self.send_json(failure("projects", "Project not found"), HTTPStatus.NOT_FOUND)
+                    return
+                self.send_json({"project": project}, extra_headers={"Cache-Control": "no-store"})
+                return
+
             if path == "/presentation/media":
                 if not self._require_api_auth(auth_state):
                     return
-                orchestrator = self._resolve_orchestrator(query)
-                if not orchestrator:
-                    self.send_error(HTTPStatus.NOT_FOUND)
-                    return
                 scene_ids = query.get("scene_id", [])
-                if not scene_ids:
+                session_ids = query.get("session_id", [])
+                if not scene_ids or not session_ids:
                     self.send_error(HTTPStatus.BAD_REQUEST)
                     return
-                image_path = orchestrator.live_imagery.scene_image_map().get(scene_ids[0])
-                if not image_path:
-                    image_path = orchestrator.multimedia_manager.scene_image_map().get(scene_ids[0])
+                req_session_id = session_ids[0]
+                req_scene_id = scene_ids[0]
+                image_path = None
+                orchestrator = self._resolve_orchestrator(query)
+                if orchestrator:
+                    image_path = orchestrator.live_imagery.scene_image_map().get(req_scene_id)
+                    if not image_path:
+                        image_path = orchestrator.multimedia_manager.scene_image_map().get(req_scene_id)
+                elif (
+                    req_session_id
+                    and "/" not in req_session_id
+                    and "\\" not in req_session_id
+                    and ".." not in req_session_id
+                    and projects.user_owns_session(req_session_id, self._effective_user_id(auth_state))
+                ):
+                    resolved = resolve_scene_image_path(req_scene_id, req_session_id)
+                    if resolved:
+                        image_path = str(resolved)
                 if not image_path or not Path(image_path).is_file():
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
@@ -229,6 +322,12 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                 session = session_manager.get(orchestrator.session_id)
                 scene_images = orchestrator.live_imagery.scene_image_map()
                 scene_image_status = orchestrator.live_imagery.scene_status_map()
+                if session and session.project_id and scene_images:
+                    persisted_keys = session.execution_metadata.get("_persisted_images") or []
+                    current_keys = sorted(scene_images.keys())
+                    if current_keys != persisted_keys:
+                        self._persist_session_project(session, orchestrator)
+                        session.execution_metadata["_persisted_images"] = current_keys
                 rendered = render_presentation(
                     orchestrator.presentation_state,
                     session_id=orchestrator.session_id,
@@ -239,6 +338,7 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                 rendered["video"] = orchestrator.multimedia_manager.status()
                 rendered["live_imagery"] = orchestrator.live_imagery.status_summary()
                 rendered["session"] = session_summary(session) if session else {}
+                rendered["project_id"] = session.project_id if session else None
                 self.send_json(rendered)
                 return
 
@@ -308,6 +408,8 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                     ".jpg": "image/jpeg",
                     ".jpeg": "image/jpeg",
                     ".webp": "image/webp",
+                    ".css": "text/css; charset=utf-8",
+                    ".js": "application/javascript; charset=utf-8",
                 }.get(asset.suffix.lower(), "application/octet-stream")
                 content = asset.read_bytes()
                 self.send_response(HTTPStatus.OK)
@@ -333,6 +435,7 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                 auth_state = auth.resolve_auth(self.headers.get("Cookie"))
 
                 if path == "/auth/guest":
+                    self._drain_body()
                     if auth.auth_required:
                         self.send_json(failure("auth", "Guest access is disabled when authentication is required", retryable=False), HTTPStatus.FORBIDDEN)
                         return
@@ -342,6 +445,7 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                     return
 
                 if path == "/auth/logout":
+                    self._drain_body()
                     auth.logout(self.headers.get("Cookie"))
                     https = self._is_https()
                     self.send_json(
@@ -355,8 +459,10 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
 
                 if path == "/speech/transcribe":
                     if not self._require_api_auth(auth_state):
+                        self._drain_body()
                         return
                     if not SARVAM_API_KEY:
+                        self._drain_body()
                         self.send_json(failure("speech_recognition", "Sarvam speech recognition is not configured"), HTTPStatus.SERVICE_UNAVAILABLE)
                         return
                     length = int(self.headers.get("Content-Length", "0"))
@@ -378,10 +484,125 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
 
                 data = self.read_json()
 
+                if path == "/auth/signup":
+                    try:
+                        user, session_token = auth.register_with_email(
+                            email=data.get("email", ""),
+                            password=data.get("password", ""),
+                            name=data.get("name", ""),
+                        )
+                    except AuthValidationError as error:
+                        self.send_json(failure("auth", str(error), retryable=False), HTTPStatus.BAD_REQUEST)
+                        return
+                    except EmailAlreadyExistsError as error:
+                        self.send_json(failure("auth", str(error), retryable=False), HTTPStatus.CONFLICT)
+                        return
+                    except Exception:
+                        LOGGER.exception("Email signup storage error")
+                        self.send_json(failure("auth", "Could not create account right now. Please try again.", retryable=True), HTTPStatus.SERVICE_UNAVAILABLE)
+                        return
+                    https = self._is_https()
+                    cookies = [
+                        auth.format_cookie(SESSION_COOKIE, session_token, max_age=AUTH_SESSION_TTL_DAYS * 86400, secure=https),
+                        auth.format_cookie(GUEST_COOKIE, "", max_age=0, secure=https),
+                    ]
+                    self.send_json({"ok": True, "user": user, "redirect": "/"}, cookies=cookies)
+                    return
+
+                if path == "/auth/login":
+                    try:
+                        user, session_token = auth.login_with_email(
+                            email=data.get("email", ""),
+                            password=data.get("password", ""),
+                        )
+                    except AuthValidationError as error:
+                        self.send_json(failure("auth", str(error), retryable=False), HTTPStatus.BAD_REQUEST)
+                        return
+                    except InvalidCredentialsError as error:
+                        self.send_json(failure("auth", str(error), retryable=False), HTTPStatus.UNAUTHORIZED)
+                        return
+                    except Exception:
+                        LOGGER.exception("Email login storage error")
+                        self.send_json(failure("auth", "Could not sign in right now. Please try again.", retryable=True), HTTPStatus.SERVICE_UNAVAILABLE)
+                        return
+                    https = self._is_https()
+                    cookies = [
+                        auth.format_cookie(SESSION_COOKIE, session_token, max_age=AUTH_SESSION_TTL_DAYS * 86400, secure=https),
+                        auth.format_cookie(GUEST_COOKIE, "", max_age=0, secure=https),
+                    ]
+                    self.send_json({"ok": True, "user": user, "redirect": "/"}, cookies=cookies)
+                    return
+
+                if path == "/projects":
+                    if not self._require_api_auth(auth_state):
+                        return
+                    user_id = self._effective_user_id(auth_state)
+                    raw_title = data.get("title")
+                    title = raw_title.strip() if isinstance(raw_title, str) else ""
+                    raw_lang = data.get("output_language")
+                    output_language = normalize_output_language(raw_lang) if isinstance(raw_lang, str) and raw_lang.strip() else "en"
+                    create_live = data.get("create_session", True) is not False
+                    project = projects.create_project(
+                        user_id=user_id,
+                        title=title or None,
+                        output_language=output_language,
+                    )
+                    if not create_live:
+                        self.send_json({"project": project}, HTTPStatus.CREATED)
+                        return
+                    session = session_manager.create(
+                        user_id=user_id,
+                        project_id=project["id"],
+                        presentation_state=project["presentation_state"],
+                        transcript_history=project["transcript_history"],
+                    )
+                    orchestrator = session_manager.get_orchestrator(session.session_id)
+                    project = projects.save_progress(
+                        project["id"],
+                        user_id,
+                        orchestrator.presentation_state,
+                        transcript_history=session.transcript_history,
+                        session_id=session.session_id,
+                    ) or project
+                    presentation = render_presentation(orchestrator.presentation_state, session_id=session.session_id)
+                    presentation["project_id"] = project["id"]
+                    self.send_json({
+                        "project": project,
+                        "session_id": session.session_id,
+                        "session": session_summary(session),
+                        "presentation": presentation,
+                    }, HTTPStatus.CREATED)
+                    return
+
+                if path.startswith("/projects/") and path.endswith("/resume"):
+                    if not self._require_api_auth(auth_state):
+                        return
+                    project_id = unquote(path.removeprefix("/projects/").removesuffix("/resume").strip("/"))
+                    self._handle_resume_project(project_id, auth_state)
+                    return
+
+                if path.startswith("/projects/") and path.endswith("/update"):
+                    if not self._require_api_auth(auth_state):
+                        return
+                    project_id = unquote(path.removeprefix("/projects/").removesuffix("/update").strip("/"))
+                    self._handle_update_project(project_id, data, auth_state)
+                    return
+
+                if path.startswith("/projects/") and path.endswith("/delete"):
+                    if not self._require_api_auth(auth_state):
+                        return
+                    project_id = unquote(path.removeprefix("/projects/").removesuffix("/delete").strip("/"))
+                    self._handle_delete_project(project_id, auth_state)
+                    return
+
                 if path == "/session":
                     if not self._require_api_auth(auth_state):
                         return
                     user_id = auth_state["user"]["id"] if auth_state["authenticated"] else None
+                    requested_project_id = data.get("project_id")
+                    if requested_project_id:
+                        self._handle_resume_project(str(requested_project_id), auth_state)
+                        return
                     session = session_manager.create(user_id=user_id)
                     orchestrator = session_manager.get_orchestrator(session.session_id)
                     output_language = data.get("output_language")
@@ -393,6 +614,7 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                     )
                     self.send_json({
                         "session_id": session.session_id,
+                        "project_id": session.project_id,
                         "session": session_summary(session),
                         "presentation": presentation,
                     })
@@ -401,6 +623,10 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                 if path == "/session/disconnect":
                     session_id = data.get("session_id")
                     if session_id:
+                        session = session_manager.get(session_id)
+                        orchestrator = session_manager.get_orchestrator(session_id)
+                        if session and orchestrator and session.project_id:
+                            self._persist_session_project(session, orchestrator)
                         session_manager.disconnect(session_id)
                     self.send_json({"success": True})
                     return
@@ -431,6 +657,11 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                     call_id = data.get("call_id")
                     LOGGER.info("[%s] scene call_id=%s action=%s", session_id, call_id, scene_update.get("action"))
                     result = orchestrator.apply_realtime_scene(scene_update, call_id)
+                    session = session_manager.get(session_id)
+                    if session and result.get("scene_updated"):
+                        self._persist_session_project(session, orchestrator)
+                    if session:
+                        result["project_id"] = session.project_id
                     self.send_json(result, HTTPStatus.OK if result.get("success") else HTTPStatus.BAD_REQUEST)
                     return
 
@@ -483,6 +714,10 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                     result = orchestrator.receive_transcript(event.transcript, event.event_id, event.is_final)
                     session = session_manager.get(session_id)
                     if session:
+                        if event.is_final and event.transcript.strip():
+                            clean_line = event.transcript.strip()
+                            if not session.transcript_history or session.transcript_history[-1] != clean_line:
+                                session.transcript_history.append(clean_line)
                         session.execution_metadata["last_result"] = {
                             "planned": result.get("planned"),
                             "success": result.get("success", True),
@@ -490,12 +725,15 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                             "correlation_id": result.get("correlation_id"),
                             "scene_updated": result.get("scene_updated"),
                         }
+                        if result.get("scene_updated") or (session.project_id and event.is_final):
+                            self._persist_session_project(session, orchestrator)
                     self.send_json({
                         "success": result.get("success", True),
                         "planned": result["planned"],
                         "reason": result.get("reason", ""),
                         "correlation_id": event.event_id,
                         "session_id": session_id,
+                        "project_id": session.project_id if session else None,
                         "scene_updated": result.get("scene_updated", False),
                     }, HTTPStatus.OK if result.get("success", True) else HTTPStatus.BAD_GATEWAY)
                     return
@@ -514,15 +752,199 @@ def make_request_handler(session_manager, realtime_bridge=None, auth_manager: Au
                 LOGGER.warning("Communication request failed: %s", error)
                 self.send_json(failure("communication", "Request could not be processed", retryable=True), HTTPStatus.BAD_GATEWAY)
 
+        def do_PATCH(self):
+            try:
+                parsed = urlparse(self.path)
+                path = parsed.path
+                auth_state = auth.resolve_auth(self.headers.get("Cookie"))
+                if not path.startswith("/projects/") or path.count("/") != 2:
+                    self._drain_body()
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                if not self._require_api_auth(auth_state):
+                    self._drain_body()
+                    return
+                data = self.read_json()
+                project_id = unquote(path.removeprefix("/projects/").strip("/"))
+                self._handle_update_project(project_id, data, auth_state)
+            except RequestTooLargeError:
+                self.send_json(failure("communication", "Request payload exceeds the 1 MB limit", retryable=False), HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            except (ValueError, json.JSONDecodeError):
+                self.send_json(failure("communication", "Request could not be processed", retryable=False), HTTPStatus.BAD_REQUEST)
+
+        def do_DELETE(self):
+            self._drain_body()
+            parsed = urlparse(self.path)
+            path = parsed.path
+            auth_state = auth.resolve_auth(self.headers.get("Cookie"))
+            if not path.startswith("/projects/") or path.count("/") != 2:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            if not self._require_api_auth(auth_state):
+                return
+            project_id = unquote(path.removeprefix("/projects/").strip("/"))
+            self._handle_delete_project(project_id, auth_state)
+
+        def _handle_resume_project(self, project_id: str, auth_state: dict) -> None:
+            user_id = self._effective_user_id(auth_state)
+            project = projects.get_project(project_id, user_id)
+            if not project:
+                self.send_json(failure("projects", "Project not found"), HTTPStatus.NOT_FOUND)
+                return
+
+            session = session_manager.find_active_session_for_project(project_id, user_id)
+            if session is None:
+                session = session_manager.create(
+                    user_id=user_id,
+                    project_id=project["id"],
+                    presentation_state=project["presentation_state"],
+                    transcript_history=project["transcript_history"],
+                    source_session_id=project.get("session_id"),
+                )
+            orchestrator = session_manager.get_orchestrator(session.session_id)
+            scene_images = orchestrator.live_imagery.scene_image_map()
+            scene_image_status = orchestrator.live_imagery.scene_status_map()
+            project = projects.save_progress(
+                project["id"],
+                user_id,
+                orchestrator.presentation_state,
+                transcript_history=session.transcript_history,
+                session_id=session.session_id,
+                scene_images=scene_images,
+                scene_image_status=scene_image_status,
+            ) or project
+            rendered = render_presentation(
+                orchestrator.presentation_state,
+                session_id=session.session_id,
+                scene_images=scene_images,
+                scene_image_status=scene_image_status,
+            )
+            rendered["generation"] = orchestrator.presentation_generator.status()
+            rendered["video"] = orchestrator.multimedia_manager.status()
+            rendered["live_imagery"] = orchestrator.live_imagery.status_summary()
+            rendered["session"] = session_summary(session)
+            rendered["project_id"] = project["id"]
+            self.send_json({
+                "project": project,
+                "session_id": session.session_id,
+                "project_id": project["id"],
+                "session": session_summary(session),
+                "presentation": rendered,
+                "transcript_history": list(session.transcript_history),
+            })
+
+        def _handle_update_project(self, project_id: str, data: dict, auth_state: dict) -> None:
+            user_id = self._effective_user_id(auth_state)
+            title = data.get("title")
+            session_id = data.get("session_id")
+            if session_id:
+                session = session_manager.get(session_id)
+                orchestrator = session_manager.get_orchestrator(session_id)
+                if session and orchestrator and (session.user_id == user_id or not auth_state["authenticated"]):
+                    session.project_id = project_id
+                    updated = projects.save_progress(
+                        project_id,
+                        user_id,
+                        orchestrator.presentation_state,
+                        transcript_history=session.transcript_history,
+                        session_id=session.session_id,
+                        scene_images=orchestrator.live_imagery.scene_image_map(),
+                        scene_image_status=orchestrator.live_imagery.scene_status_map(),
+                        title=title,
+                    )
+                    if not updated:
+                        self.send_json(failure("projects", "Project not found"), HTTPStatus.NOT_FOUND)
+                        return
+                    self.send_json({"project": updated})
+                    return
+
+            if title is not None:
+                try:
+                    updated = projects.rename_project(project_id, user_id, str(title))
+                except ValueError as error:
+                    self.send_json(failure("projects", str(error), retryable=False), HTTPStatus.BAD_REQUEST)
+                    return
+                if not updated:
+                    self.send_json(failure("projects", "Project not found"), HTTPStatus.NOT_FOUND)
+                    return
+                self.send_json({"project": updated})
+                return
+
+            existing = projects.get_project(project_id, user_id)
+            if not existing:
+                self.send_json(failure("projects", "Project not found"), HTTPStatus.NOT_FOUND)
+                return
+            self.send_json({"project": existing})
+
+        def _handle_delete_project(self, project_id: str, auth_state: dict) -> None:
+            user_id = self._effective_user_id(auth_state)
+            deleted = projects.delete_project(project_id, user_id)
+            if not deleted:
+                self.send_json(failure("projects", "Project not found"), HTTPStatus.NOT_FOUND)
+                return
+            self.send_json({"ok": True, "deleted": project_id})
+
+        def _persist_session_project(self, session, orchestrator) -> None:
+            try:
+                user_id = session.user_id or "local-user"
+                scene_images = orchestrator.live_imagery.scene_image_map()
+                scene_image_status = orchestrator.live_imagery.scene_status_map()
+                state = orchestrator.presentation_state
+                has_substantive = bool(state.get("completed_scenes")) or (
+                    bool(state.get("current_scene")) and not is_cover_scene(state.get("current_scene"))
+                )
+                if session.project_id:
+                    saved = projects.save_progress(
+                        session.project_id,
+                        user_id,
+                        state,
+                        transcript_history=session.transcript_history,
+                        session_id=session.session_id,
+                        scene_images=scene_images,
+                        scene_image_status=scene_image_status,
+                    )
+                    if saved:
+                        return
+                if not has_substantive and not session.transcript_history:
+                    return
+                created = projects.create_project(
+                    user_id=user_id,
+                    presentation_state=state,
+                    transcript_history=session.transcript_history,
+                    session_id=session.session_id,
+                    scene_images=scene_images,
+                    scene_image_status=scene_image_status,
+                )
+                session.project_id = created["id"]
+                if getattr(getattr(orchestrator, "memory_manager", None), "scope", None):
+                    orchestrator.memory_manager.scope.presentation_id = created["id"]
+            except Exception as error:
+                LOGGER.warning("[%s] project persistence failed; session continues: %s", session.session_id, error)
+
+        @staticmethod
+        def _effective_user_id(auth_state: dict) -> str:
+            if auth_state["authenticated"] and auth_state.get("user"):
+                return auth_state["user"]["id"]
+            return "local-user"
+
         def _is_https(self) -> bool:
             forwarded = (self.headers.get("X-Forwarded-Proto") or "").lower()
             return forwarded == "https" or GOOGLE_REDIRECT_URI.startswith("https://")
 
         def _require_api_auth(self, auth_state: dict) -> bool:
             if auth.auth_required and not auth_state["authenticated"]:
-                self.send_json(failure("auth", "Authentication required. Sign in with Google at /login.", retryable=False), HTTPStatus.UNAUTHORIZED)
+                self.send_json(failure("auth", "Authentication required. Sign in at /login.", retryable=False), HTTPStatus.UNAUTHORIZED)
                 return False
             return True
+
+        def _drain_body(self) -> None:
+            raw_length = self.headers.get("Content-Length", "0")
+            try:
+                length = int(raw_length)
+            except ValueError:
+                return
+            if 0 < length <= MAX_JSON_BODY_BYTES:
+                self.rfile.read(length)
 
         def _send_redirect(self, location: str, cookies: list[str] | None = None) -> None:
             self.send_response(HTTPStatus.FOUND)

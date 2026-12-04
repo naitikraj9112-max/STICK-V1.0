@@ -94,6 +94,8 @@ class SarvamRealtimeBridge:
             return
 
         client = AsyncSarvamAI(api_subscription_key=SARVAM_API_KEY)
+        sent_error = False
+        close_reason = ""
         try:
             async with client.speech_to_text_realtime_streaming.connect(
                 language_code="auto",
@@ -121,12 +123,17 @@ class SarvamRealtimeBridge:
                             return
 
                 async def send_transcripts():
+                    nonlocal sent_error, close_reason
                     async for event in sarvam:
                         payload = {"event": getattr(event, "event", "")}
                         for field in ("text", "language", "language_confidence", "code", "message", "is_fatal"):
                             value = getattr(event, field, None)
                             if value is not None:
                                 payload[field] = value
+                        if payload["event"] == "error" and (payload.get("is_fatal") or payload.get("code") == "quota_exceeded"):
+                            payload["fatal"] = True
+                            sent_error = True
+                            close_reason = str(payload.get("message") or "")
                         await browser.send(json.dumps(payload, ensure_ascii=False))
                         if payload["event"] == "session.end" or (payload["event"] == "error" and payload.get("is_fatal")):
                             return
@@ -144,8 +151,21 @@ class SarvamRealtimeBridge:
                 await asyncio.gather(*pending, return_exceptions=True)
                 for task in done:
                     task.result()
-        except ConnectionClosed:
-            pass
+        except ConnectionClosed as error:
+            reason = getattr(getattr(error, "rcvd", None), "reason", "") or ""
+            if reason:
+                close_reason = reason
+            if not sent_error and reason:
+                sent_error = True
+                try:
+                    await browser.send(json.dumps({
+                        "event": "error",
+                        "fatal": True,
+                        "code": "connection_closed",
+                        "message": reason,
+                    }))
+                except ConnectionClosed:
+                    pass
         except Exception:
             LOGGER.exception("Sarvam realtime transcription connection failed")
             try:
@@ -156,3 +176,10 @@ class SarvamRealtimeBridge:
                 }))
             except ConnectionClosed:
                 pass
+        finally:
+            if sent_error and close_reason:
+                try:
+                    trimmed_reason = close_reason.encode("utf-8")[:120].decode("utf-8", errors="ignore")
+                    await browser.close(code=1008, reason=trimmed_reason)
+                except Exception:
+                    pass

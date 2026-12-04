@@ -1,5 +1,6 @@
 """Evaluate a proposed scene before the state manager is allowed to apply it."""
 
+from threading import Lock
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -22,8 +23,22 @@ class PresentationCritic:
     """Owns evaluation only; it never changes presentation state."""
 
     def __init__(self, critic_llm=None):
-        llm = critic_llm or create_chat_model()
-        self.critic = llm.with_structured_output(CriticDecision, method="function_calling")
+        self._critic_llm = critic_llm
+        self._critic = (
+            critic_llm.with_structured_output(CriticDecision, method="function_calling")
+            if critic_llm is not None
+            else None
+        )
+        self._lock = Lock()
+
+    @property
+    def critic(self):
+        if self._critic is None:
+            with self._lock:
+                if self._critic is None:
+                    llm = self._critic_llm or create_chat_model()
+                    self._critic = llm.with_structured_output(CriticDecision, method="function_calling")
+        return self._critic
 
     def review(self, scene_decision: dict, context: dict, correlation_id: str = "-") -> CriticDecision:
         """Approve a focused scene or provide feedback for one bounded retry."""

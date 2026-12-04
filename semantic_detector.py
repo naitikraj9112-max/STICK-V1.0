@@ -1,5 +1,6 @@
 """Decide whether a transcript update contains enough information to plan."""
 
+from threading import Lock
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -18,8 +19,22 @@ class SemanticDetector:
     """Owns the semantic detection model and its prompt."""
 
     def __init__(self, detector_llm=None):
-        llm = detector_llm or create_chat_model()
-        self.detector = llm.with_structured_output(UpdateDecision, method="function_calling")
+        self._detector_llm = detector_llm
+        self._detector = (
+            detector_llm.with_structured_output(UpdateDecision, method="function_calling")
+            if detector_llm is not None
+            else None
+        )
+        self._lock = Lock()
+
+    @property
+    def detector(self):
+        if self._detector is None:
+            with self._lock:
+                if self._detector is None:
+                    llm = self._detector_llm or create_chat_model()
+                    self._detector = llm.with_structured_output(UpdateDecision, method="function_calling")
+        return self._detector
 
     def detect(self, previous_transcript: str, latest_transcript: str, correlation_id: str = "-") -> UpdateDecision:
         """Return whether the latest snapshot justifies a planner call."""

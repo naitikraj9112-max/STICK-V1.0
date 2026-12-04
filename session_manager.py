@@ -1,15 +1,21 @@
 """Registry for presentation sessions and their orchestrators."""
 
 import logging
+import shutil
 import time
+from copy import deepcopy
 from datetime import datetime, timezone
+from pathlib import Path
 from threading import RLock
 
-from config import DATABASE_URL
+from config import DATABASE_URL, PRESENTATION_ARTIFACT_DIR
 from multimedia import MultimediaManager
 from multimedia.live_imagery import LiveImageryManager
 from orchestrator import PresentationOrchestrator
+from presentation_cover import is_cover_scene
 from presentation_generator import PresentationGenerator
+from presentation_generator.models import GenerationResult
+from presentation_generator.scene_images import build_scene_image_map
 from session import (
     PresentationSession,
     complete_session,
@@ -34,15 +40,94 @@ class SessionManager:
         self._lock = RLock()
         self._cached_memory_health: tuple[float, str] | None = None
 
-    def create(self, user_id: str | None = None) -> PresentationSession:
+    def create(
+        self,
+        user_id: str | None = None,
+        project_id: str | None = None,
+        presentation_state: dict | None = None,
+        transcript_history: list[str] | None = None,
+        source_session_id: str | None = None,
+    ) -> PresentationSession:
         with self._lock:
             self.cleanup_stale_sessions()
             effective_user = user_id or self.user_id
-            session = PresentationSession(user_id=effective_user)
+            session = PresentationSession(
+                user_id=effective_user,
+                project_id=project_id,
+                transcript_history=list(transcript_history or []),
+            )
             self._sessions[session.session_id] = session
-            self._orchestrators[session.session_id] = self._build_orchestrator(session)
-            LOGGER.info("[%s] session created user=%s", session.session_id, effective_user)
+            orchestrator = self._build_orchestrator(session)
+            if project_id and getattr(getattr(orchestrator, "memory_manager", None), "scope", None):
+                orchestrator.memory_manager.scope.presentation_id = project_id
+            if presentation_state is not None:
+                orchestrator.presentation_state = deepcopy(presentation_state)
+                self._restore_project_assets(orchestrator, source_session_id)
+            self._orchestrators[session.session_id] = orchestrator
+            LOGGER.info("[%s] session created user=%s project=%s", session.session_id, effective_user, project_id or "-")
             return session
+
+    def find_active_session_for_project(self, project_id: str, user_id: str) -> PresentationSession | None:
+        with self._lock:
+            for session in reversed(list(self._sessions.values())):
+                if (
+                    session.project_id == project_id
+                    and session.user_id == user_id
+                    and session.status not in {"disconnected", "completed", "failed"}
+                ):
+                    return session
+            return None
+
+    def _restore_project_assets(self, orchestrator: PresentationOrchestrator, source_session_id: str | None) -> None:
+        state = orchestrator.presentation_state or {}
+        if source_session_id:
+            try:
+                existing_images = build_scene_image_map(state, session_id=source_session_id)
+                live_imagery = getattr(orchestrator, "live_imagery", None)
+                if existing_images and live_imagery and hasattr(live_imagery, "workspace"):
+                    target_dir = Path(live_imagery.workspace.images_dir)
+                    target_dir.mkdir(parents=True, exist_ok=True)
+                    with live_imagery._lock:
+                        for scene_id, src_str in existing_images.items():
+                            src = Path(src_str)
+                            if src.is_file():
+                                dst = target_dir / src.name
+                                if src.resolve() != dst.resolve():
+                                    shutil.copy2(src, dst)
+                                live_imagery._paths[scene_id] = str(dst)
+                                live_imagery._status[scene_id] = "ready"
+            except Exception as error:
+                LOGGER.warning("[%s] could not restore project scene images: %s", orchestrator.session_id, error)
+
+            try:
+                generator = getattr(orchestrator, "presentation_generator", None)
+                src_pptx = Path(PRESENTATION_ARTIFACT_DIR) / source_session_id / "presentation.pptx"
+                if generator and src_pptx.is_file():
+                    generator.session_artifact_dir.mkdir(parents=True, exist_ok=True)
+                    dst_pptx = generator.session_artifact_dir / "presentation.pptx"
+                    if src_pptx.resolve() != dst_pptx.resolve():
+                        shutil.copy2(src_pptx, dst_pptx)
+                    current = state.get("current_scene") or {}
+                    generator.last_result = GenerationResult(
+                        status="ready",
+                        scene_id=current.get("id"),
+                        artifact_path=str(dst_pptx),
+                        message="Restored saved PowerPoint deck",
+                    )
+                    return
+            except Exception as error:
+                LOGGER.warning("[%s] could not restore project pptx: %s", orchestrator.session_id, error)
+
+        # If slides exist and PPT Master is configured, rebuild PPTX if no saved artifact was copied.
+        try:
+            generator = getattr(orchestrator, "presentation_generator", None)
+            has_slides = bool(state.get("completed_scenes")) or (
+                bool(state.get("current_scene")) and not is_cover_scene(state.get("current_scene"))
+            )
+            if has_slides and generator and getattr(generator, "adapter", None) and generator.adapter.available:
+                generator.schedule_for_action("sync_images", deepcopy(state))
+        except Exception as error:
+            LOGGER.warning("[%s] could not schedule restored pptx rebuild: %s", orchestrator.session_id, error)
 
     def cleanup_stale_sessions(self, max_idle_seconds: float = 3600.0, max_sessions: int = 100) -> int:
         """Evict old disconnected/completed sessions so in-memory maps stay bounded."""
@@ -161,7 +246,7 @@ class SessionManager:
         return PresentationOrchestrator(
             session_id=session.session_id,
             user_id=session.user_id or self.user_id,
-            presentation_id=self.presentation_id,
+            presentation_id=session.project_id or self.presentation_id,
             presentation_generator=generator,
             multimedia_manager=multimedia,
             live_imagery_manager=live_imagery,

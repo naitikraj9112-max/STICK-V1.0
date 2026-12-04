@@ -1,4 +1,4 @@
-"""Google OAuth 2.0 and Neon PostgreSQL session authentication for Stick."""
+"""Google OAuth 2.0, email/password, and Neon PostgreSQL session authentication for Stick."""
 
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 from threading import Lock, local
 from urllib.parse import urlencode
@@ -43,6 +44,24 @@ GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
 GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class AuthError(ValueError):
+    """Base user-facing authentication error."""
+
+
+class AuthValidationError(AuthError):
+    """Raised when signup or login input fails validation."""
+
+
+class EmailAlreadyExistsError(AuthError):
+    """Raised when registering an email that already has an account."""
+
+
+class InvalidCredentialsError(AuthError):
+    """Raised when email/password credentials do not match."""
+
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -61,11 +80,64 @@ def _b64url_decode(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + padding)
 
 
+def normalize_email(email: str) -> str:
+    if email is None:
+        return ""
+    if not isinstance(email, str):
+        raise AuthValidationError("Enter a valid email address.")
+    return email.strip().lower()
+
+
+def hash_password(password: str) -> str:
+    """Hash a password with per-user salt using scrypt (or PBKDF2 fallback)."""
+    salt = secrets.token_bytes(16)
+    encoded_pw = password.encode("utf-8")
+    if hasattr(hashlib, "scrypt"):
+        digest = hashlib.scrypt(encoded_pw, salt=salt, n=16384, r=8, p=1, dklen=32)
+        return f"scrypt$16384$8$1${_b64url(salt)}${_b64url(digest)}"
+    digest = hashlib.pbkdf2_hmac("sha256", encoded_pw, salt, 310_000, dklen=32)
+    return f"pbkdf2_sha256$310000${_b64url(salt)}${_b64url(digest)}"
+
+
+def verify_password(password: str, stored_hash: str | None) -> bool:
+    """Constant-time verification against a stored scrypt/PBKDF2 password hash."""
+    if not password or not stored_hash or "$" not in stored_hash:
+        return False
+    parts = stored_hash.split("$")
+    try:
+        if parts[0] == "scrypt" and len(parts) == 6:
+            n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
+            salt = _b64url_decode(parts[4])
+            expected = _b64url_decode(parts[5])
+            if not hasattr(hashlib, "scrypt"):
+                return False
+            actual = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=len(expected))
+            return hmac.compare_digest(actual, expected)
+        if parts[0] == "pbkdf2_sha256" and len(parts) == 4:
+            iterations = int(parts[1])
+            salt = _b64url_decode(parts[2])
+            expected = _b64url_decode(parts[3])
+            actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations, dklen=len(expected))
+            return hmac.compare_digest(actual, expected)
+    except Exception:
+        return False
+    return False
+
+
 class AuthRepository(ABC):
     """Persistence interface for Stick users and cookie sessions."""
 
     @abstractmethod
     def upsert_google_user(self, google_sub: str, email: str, name: str, avatar_url: str) -> dict: ...
+
+    @abstractmethod
+    def create_email_user(self, email: str, password_hash: str, name: str) -> dict: ...
+
+    @abstractmethod
+    def get_user_by_email(self, email: str) -> dict | None: ...
+
+    @abstractmethod
+    def update_last_login(self, user_id: str) -> None: ...
 
     @abstractmethod
     def create_session(self, user_id: str, token_hash: str, expires_at: datetime) -> None: ...
@@ -83,49 +155,120 @@ class InMemoryAuthRepository(AuthRepository):
     def __init__(self):
         self._users_by_id: dict[str, dict] = {}
         self._user_id_by_sub: dict[str, str] = {}
+        self._user_id_by_email: dict[str, str] = {}
         self._sessions: dict[str, tuple[str, datetime]] = {}
+        self._lock = Lock()
 
     def upsert_google_user(self, google_sub: str, email: str, name: str, avatar_url: str) -> dict:
         now = _utc_now()
-        user_id = self._user_id_by_sub.get(google_sub)
-        if user_id and user_id in self._users_by_id:
-            user = self._users_by_id[user_id]
-            user.update({"email": email, "name": name, "avatar_url": avatar_url, "last_login_at": now})
+        norm_email = normalize_email(email)
+        with self._lock:
+            user_id = self._user_id_by_sub.get(google_sub) or self._user_id_by_email.get(norm_email)
+            if user_id and user_id in self._users_by_id:
+                user = self._users_by_id[user_id]
+                old_email = normalize_email(user.get("email", ""))
+                if old_email and old_email != norm_email:
+                    self._user_id_by_email.pop(old_email, None)
+                provider = "both" if user.get("password_hash") else "google"
+                user.update({
+                    "google_sub": google_sub,
+                    "email": norm_email,
+                    "name": user.get("name") or name,
+                    "avatar_url": avatar_url or user.get("avatar_url", ""),
+                    "auth_provider": provider,
+                    "email_verified": True,
+                    "last_login_at": now,
+                })
+                if name and user.get("auth_provider") == "google":
+                    user["name"] = name
+                self._user_id_by_sub[google_sub] = user_id
+                self._user_id_by_email[norm_email] = user_id
+                return dict(user)
+
+            user_id = str(uuid4())
+            user = {
+                "id": user_id,
+                "google_sub": google_sub,
+                "email": norm_email,
+                "name": name,
+                "avatar_url": avatar_url,
+                "password_hash": None,
+                "auth_provider": "google",
+                "email_verified": True,
+                "created_at": now,
+                "last_login_at": now,
+            }
+            self._users_by_id[user_id] = user
+            self._user_id_by_sub[google_sub] = user_id
+            self._user_id_by_email[norm_email] = user_id
             return dict(user)
-        user_id = str(uuid4())
-        user = {
-            "id": user_id,
-            "google_sub": google_sub,
-            "email": email,
-            "name": name,
-            "avatar_url": avatar_url,
-            "created_at": now,
-            "last_login_at": now,
-        }
-        self._users_by_id[user_id] = user
-        self._user_id_by_sub[google_sub] = user_id
-        return dict(user)
+
+    def create_email_user(self, email: str, password_hash: str, name: str) -> dict:
+        now = _utc_now()
+        norm_email = normalize_email(email)
+        with self._lock:
+            existing_id = self._user_id_by_email.get(norm_email)
+            if existing_id and existing_id in self._users_by_id:
+                existing = self._users_by_id[existing_id]
+                if existing.get("google_sub") and not existing.get("password_hash"):
+                    raise EmailAlreadyExistsError(
+                        "An account with this email already exists via Google Sign-In. Continue with Google to access it."
+                    )
+                raise EmailAlreadyExistsError("An account with this email already exists. Please sign in instead.")
+
+            user_id = str(uuid4())
+            user = {
+                "id": user_id,
+                "google_sub": None,
+                "email": norm_email,
+                "name": name,
+                "avatar_url": "",
+                "password_hash": password_hash,
+                "auth_provider": "email",
+                "email_verified": False,
+                "created_at": now,
+                "last_login_at": now,
+            }
+            self._users_by_id[user_id] = user
+            self._user_id_by_email[norm_email] = user_id
+            return dict(user)
+
+    def get_user_by_email(self, email: str) -> dict | None:
+        norm_email = normalize_email(email)
+        with self._lock:
+            user_id = self._user_id_by_email.get(norm_email)
+            user = self._users_by_id.get(user_id) if user_id else None
+            return dict(user) if user else None
+
+    def update_last_login(self, user_id: str) -> None:
+        with self._lock:
+            user = self._users_by_id.get(user_id)
+            if user:
+                user["last_login_at"] = _utc_now()
 
     def create_session(self, user_id: str, token_hash: str, expires_at: datetime) -> None:
-        self._sessions[token_hash] = (user_id, expires_at)
+        with self._lock:
+            self._sessions[token_hash] = (user_id, expires_at)
 
     def get_user_by_session(self, token_hash: str) -> dict | None:
-        entry = self._sessions.get(token_hash)
-        if not entry:
-            return None
-        user_id, expires_at = entry
-        if expires_at <= _utc_now():
-            self._sessions.pop(token_hash, None)
-            return None
-        user = self._users_by_id.get(user_id)
-        return dict(user) if user else None
+        with self._lock:
+            entry = self._sessions.get(token_hash)
+            if not entry:
+                return None
+            user_id, expires_at = entry
+            if expires_at <= _utc_now():
+                self._sessions.pop(token_hash, None)
+                return None
+            user = self._users_by_id.get(user_id)
+            return dict(user) if user else None
 
     def delete_session(self, token_hash: str) -> None:
-        self._sessions.pop(token_hash, None)
+        with self._lock:
+            self._sessions.pop(token_hash, None)
 
 
 class PostgresAuthRepository(AuthRepository):
-    """Neon PostgreSQL repository for Google OAuth users and sessions."""
+    """Neon PostgreSQL repository for Google OAuth + email/password users and sessions."""
 
     _init_lock = Lock()
     _initialized_urls: set[str] = set()
@@ -174,13 +317,21 @@ class PostgresAuthRepository(AuthRepository):
             statements = [
                 """CREATE TABLE IF NOT EXISTS users (
                     id UUID PRIMARY KEY,
-                    google_sub TEXT UNIQUE NOT NULL,
+                    google_sub TEXT UNIQUE,
                     email TEXT NOT NULL,
                     name TEXT NOT NULL DEFAULT '',
                     avatar_url TEXT NOT NULL DEFAULT '',
+                    password_hash TEXT,
+                    auth_provider TEXT NOT NULL DEFAULT 'google',
+                    email_verified BOOLEAN NOT NULL DEFAULT FALSE,
                     created_at TIMESTAMPTZ NOT NULL,
                     last_login_at TIMESTAMPTZ NOT NULL
                 )""",
+                "ALTER TABLE users ALTER COLUMN google_sub DROP NOT NULL",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'google'",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE",
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users (LOWER(email))",
                 """CREATE TABLE IF NOT EXISTS auth_sessions (
                     token_hash TEXT PRIMARY KEY,
                     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -201,21 +352,69 @@ class PostgresAuthRepository(AuthRepository):
 
     def upsert_google_user(self, google_sub: str, email: str, name: str, avatar_url: str) -> dict:
         now = _utc_now()
+        norm_email = normalize_email(email)
         candidate_id = str(uuid4())
-        query = """
-            INSERT INTO users (id, google_sub, email, name, avatar_url, created_at, last_login_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (google_sub) DO UPDATE SET
-                email = EXCLUDED.email,
-                name = EXCLUDED.name,
-                avatar_url = EXCLUDED.avatar_url,
-                last_login_at = EXCLUDED.last_login_at
-            RETURNING id, google_sub, email, name, avatar_url, created_at, last_login_at
-        """
 
         def _upsert(conn):
-            with conn.cursor() as cur:
-                cur.execute(query, (candidate_id, google_sub, email, name, avatar_url, now, now))
+            with conn.transaction(), conn.cursor() as cur:
+                cur.execute(
+                    """SELECT id, google_sub, email, name, avatar_url, password_hash, auth_provider, created_at, last_login_at
+                       FROM users WHERE google_sub = %s""",
+                    (google_sub,),
+                )
+                row = cur.fetchone()
+                if row:
+                    cur.execute(
+                        """UPDATE users SET
+                               email = %s,
+                               name = %s,
+                               avatar_url = %s,
+                               email_verified = TRUE,
+                               last_login_at = %s
+                           WHERE id = %s
+                           RETURNING id, google_sub, email, name, avatar_url, auth_provider, created_at, last_login_at""",
+                        (norm_email, name, avatar_url, now, row[0]),
+                    )
+                    return cur.fetchone()
+
+                cur.execute(
+                    """SELECT id, password_hash, name, avatar_url
+                       FROM users WHERE LOWER(email) = LOWER(%s)""",
+                    (norm_email,),
+                )
+                by_email = cur.fetchone()
+                if by_email:
+                    existing_id, existing_pw, existing_name, existing_avatar = by_email
+                    provider = "both" if existing_pw else "google"
+                    cur.execute(
+                        """UPDATE users SET
+                               google_sub = %s,
+                               email = %s,
+                               name = %s,
+                               avatar_url = %s,
+                               auth_provider = %s,
+                               email_verified = TRUE,
+                               last_login_at = %s
+                           WHERE id = %s
+                           RETURNING id, google_sub, email, name, avatar_url, auth_provider, created_at, last_login_at""",
+                        (
+                            google_sub,
+                            norm_email,
+                            existing_name or name,
+                            avatar_url or existing_avatar or "",
+                            provider,
+                            now,
+                            existing_id,
+                        ),
+                    )
+                    return cur.fetchone()
+
+                cur.execute(
+                    """INSERT INTO users (id, google_sub, email, name, avatar_url, password_hash, auth_provider, email_verified, created_at, last_login_at)
+                       VALUES (%s, %s, %s, %s, %s, NULL, 'google', TRUE, %s, %s)
+                       RETURNING id, google_sub, email, name, avatar_url, auth_provider, created_at, last_login_at""",
+                    (candidate_id, google_sub, norm_email, name, avatar_url, now, now),
+                )
                 return cur.fetchone()
 
         row = self._run_with_conn(_upsert)
@@ -225,9 +424,95 @@ class PostgresAuthRepository(AuthRepository):
             "email": row[2],
             "name": row[3],
             "avatar_url": row[4],
-            "created_at": row[5],
-            "last_login_at": row[6],
+            "auth_provider": row[5],
+            "created_at": row[6],
+            "last_login_at": row[7],
         }
+
+    def create_email_user(self, email: str, password_hash: str, name: str) -> dict:
+        now = _utc_now()
+        norm_email = normalize_email(email)
+        candidate_id = str(uuid4())
+
+        def _create(conn):
+            with conn.transaction(), conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id, google_sub, password_hash FROM users WHERE LOWER(email) = LOWER(%s)",
+                    (norm_email,),
+                )
+                existing = cur.fetchone()
+                if existing:
+                    if existing[1] and not existing[2]:
+                        raise EmailAlreadyExistsError(
+                            "An account with this email already exists via Google Sign-In. Continue with Google to access it."
+                        )
+                    raise EmailAlreadyExistsError("An account with this email already exists. Please sign in instead.")
+
+                cur.execute(
+                    """INSERT INTO users (id, google_sub, email, name, avatar_url, password_hash, auth_provider, email_verified, created_at, last_login_at)
+                       VALUES (%s, NULL, %s, %s, '', %s, 'email', FALSE, %s, %s)
+                       RETURNING id, google_sub, email, name, avatar_url, auth_provider, created_at, last_login_at""",
+                    (candidate_id, norm_email, name, password_hash, now, now),
+                )
+                return cur.fetchone()
+
+        try:
+            row = self._run_with_conn(_create)
+        except psycopg.errors.UniqueViolation as error:
+            existing = self.get_user_by_email(norm_email)
+            if existing and existing.get("google_sub") and not existing.get("password_hash"):
+                raise EmailAlreadyExistsError(
+                    "An account with this email already exists via Google Sign-In. Continue with Google to access it."
+                ) from error
+            raise EmailAlreadyExistsError("An account with this email already exists. Please sign in instead.") from error
+        return {
+            "id": str(row[0]),
+            "google_sub": row[1],
+            "email": row[2],
+            "name": row[3],
+            "avatar_url": row[4],
+            "auth_provider": row[5],
+            "created_at": row[6],
+            "last_login_at": row[7],
+        }
+
+    def get_user_by_email(self, email: str) -> dict | None:
+        norm_email = normalize_email(email)
+        query = """
+            SELECT id, google_sub, email, name, avatar_url, password_hash, auth_provider, email_verified, created_at, last_login_at
+            FROM users
+            WHERE LOWER(email) = LOWER(%s)
+        """
+
+        def _get(conn):
+            with conn.cursor() as cur:
+                cur.execute(query, (norm_email,))
+                return cur.fetchone()
+
+        row = self._run_with_conn(_get)
+        if not row:
+            return None
+        return {
+            "id": str(row[0]),
+            "google_sub": row[1],
+            "email": row[2],
+            "name": row[3],
+            "avatar_url": row[4],
+            "password_hash": row[5],
+            "auth_provider": row[6],
+            "email_verified": bool(row[7]),
+            "created_at": row[8],
+            "last_login_at": row[9],
+        }
+
+    def update_last_login(self, user_id: str) -> None:
+        now = _utc_now()
+
+        def _touch(conn):
+            with conn.cursor() as cur:
+                cur.execute("UPDATE users SET last_login_at = %s WHERE id = %s", (now, user_id))
+
+        self._run_with_conn(_touch)
 
     def create_session(self, user_id: str, token_hash: str, expires_at: datetime) -> None:
         now = _utc_now()
@@ -245,7 +530,7 @@ class PostgresAuthRepository(AuthRepository):
 
     def get_user_by_session(self, token_hash: str) -> dict | None:
         query = """
-            SELECT u.id, u.google_sub, u.email, u.name, u.avatar_url, s.expires_at
+            SELECT u.id, u.google_sub, u.email, u.name, u.avatar_url, u.auth_provider, s.expires_at
             FROM auth_sessions s
             JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = %s
@@ -259,7 +544,7 @@ class PostgresAuthRepository(AuthRepository):
         row = self._run_with_conn(_get)
         if not row:
             return None
-        expires_at = row[5]
+        expires_at = row[6]
         if expires_at <= _utc_now():
             self.delete_session(token_hash)
             return None
@@ -269,6 +554,7 @@ class PostgresAuthRepository(AuthRepository):
             "email": row[2],
             "name": row[3],
             "avatar_url": row[4],
+            "auth_provider": row[5],
         }
 
     def delete_session(self, token_hash: str) -> None:
@@ -280,7 +566,7 @@ class PostgresAuthRepository(AuthRepository):
 
 
 class AuthManager:
-    """Coordinate Google OAuth 2.0 (PKCE + CSRF state) and session cookies."""
+    """Coordinate Google OAuth 2.0 (PKCE + CSRF state), email/password auth, and session cookies."""
 
     def __init__(self, repository: AuthRepository | None = None, secret: str | None = None):
         if repository is not None:
@@ -306,6 +592,10 @@ class AuthManager:
     @property
     def google_configured(self) -> bool:
         return bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+
+    @property
+    def email_auth_configured(self) -> bool:
+        return True
 
     @property
     def auth_required(self) -> bool:
@@ -358,6 +648,42 @@ class AuthManager:
         if secure:
             parts.append("Secure")
         return "; ".join(parts)
+
+    def _mint_session_for_user(self, user: dict) -> tuple[dict, str]:
+        session_token = secrets.token_urlsafe(32)
+        expires_at = _utc_now() + timedelta(days=AUTH_SESSION_TTL_DAYS)
+        self.repository.create_session(user["id"], _hash_token(session_token), expires_at)
+        return self._public_user(user), session_token
+
+    def register_with_email(self, email: str, password: str, name: str = "") -> tuple[dict, str]:
+        norm_email = normalize_email(email)
+        if not norm_email or len(norm_email) > 254 or not _EMAIL_RE.match(norm_email):
+            raise AuthValidationError("Enter a valid email address.")
+        if not isinstance(password, str) or not password.strip() or len(password) < 8:
+            raise AuthValidationError("Password must be at least 8 characters long.")
+        if len(password) > 256:
+            raise AuthValidationError("Password must be 256 characters or fewer.")
+        if name is not None and not isinstance(name, str):
+            raise AuthValidationError("Name must be text.")
+        clean_name = (name or "").strip()[:100] or norm_email.split("@", 1)[0]
+        pw_hash = hash_password(password)
+        user = self.repository.create_email_user(norm_email, pw_hash, clean_name)
+        return self._mint_session_for_user(user)
+
+    def login_with_email(self, email: str, password: str) -> tuple[dict, str]:
+        norm_email = normalize_email(email)
+        if not norm_email or not _EMAIL_RE.match(norm_email) or not isinstance(password, str) or not password:
+            raise AuthValidationError("Enter your email address and password.")
+        user = self.repository.get_user_by_email(norm_email)
+        if not user:
+            raise InvalidCredentialsError("Invalid email or password.")
+        stored_hash = user.get("password_hash")
+        if not stored_hash:
+            raise InvalidCredentialsError("This account uses Google Sign-In. Please continue with Google.")
+        if not verify_password(password, stored_hash):
+            raise InvalidCredentialsError("Invalid email or password.")
+        self.repository.update_last_login(user["id"])
+        return self._mint_session_for_user(user)
 
     def build_google_login(self, redirect_uri: str) -> tuple[str, str]:
         """Return (Google OAuth URL, signed state cookie value)."""
@@ -416,10 +742,7 @@ class AuthManager:
             name=profile.get("name") or profile["email"].split("@")[0],
             avatar_url=profile.get("picture") or "",
         )
-        session_token = secrets.token_urlsafe(32)
-        expires_at = _utc_now() + timedelta(days=AUTH_SESSION_TTL_DAYS)
-        self.repository.create_session(user["id"], _hash_token(session_token), expires_at)
-        return self._public_user(user), session_token
+        return self._mint_session_for_user(user)
 
     def _fetch_google_profile(self, tokens: dict) -> dict:
         id_token = tokens.get("id_token")
@@ -507,6 +830,7 @@ class AuthManager:
             "guest": auth_state["guest"],
             "auth_required": self.auth_required,
             "google_configured": self.google_configured,
+            "email_auth_configured": self.email_auth_configured,
             "database_backed": self.database_backed,
             "user": auth_state["user"],
         }
@@ -518,4 +842,5 @@ class AuthManager:
             "email": user.get("email", ""),
             "name": user.get("name", ""),
             "avatar_url": user.get("avatar_url", ""),
+            "auth_provider": user.get("auth_provider", "google"),
         }
