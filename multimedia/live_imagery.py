@@ -5,6 +5,7 @@ from threading import Lock, Thread
 
 from config import CF_WORKER_URL, GEMINI_API_KEY, POLLINATIONS_API_KEY
 from multimedia.image_agent import ImageAgent
+from multimedia.planner import build_scene_photo_prompt
 from multimedia.providers.image_factory import configured_image_provider
 from multimedia.workspace import MediaWorkspace
 
@@ -13,13 +14,6 @@ from presentation_generator.visual_strategy import resolve_visual_plan
 LOGGER = logging.getLogger(__name__)
 
 LIVE_IMAGE_KINDS = {"hero", "cards", "pipeline", "metric", "quote"}
-
-ACCENT_DESCRIPTIONS = {
-    "ember": "electric orange-red",
-    "lime": "acid lime green",
-    "sky": "clear cyan blue",
-    "violet": "luminous violet",
-}
 
 
 class LiveImageryManager:
@@ -137,31 +131,5 @@ class LiveImageryManager:
         return f"{scene.get('kind', 'hero')}::{content.get('title', '')}::{content.get('subtitle', '')}::{card_sig}"
 
     def _build_prompt(self, scene: dict) -> str:
-        content = scene.get("content") or {}
         plan = resolve_visual_plan(scene)
-        accent = ACCENT_DESCRIPTIONS.get(content.get("accent", "sky"), "clear cyan blue")
-        title = content.get("title", "")
-        subtitle = content.get("subtitle", "")
-        cards = content.get("card_items") or []
-        card_summary = "; ".join(
-            f"{item.get('title', '')}: {item.get('body', '')}".strip(": ")
-            for item in cards[:4]
-            if item.get("title")
-        )
-        context = subtitle
-        if card_summary:
-            context = f"{subtitle}. Key points: {card_summary}" if subtitle else f"Key points: {card_summary}"
-        aspect_hint = {
-            "square": "Square composition",
-            "landscape": "Landscape composition",
-            "wide": "Wide cinematic composition",
-        }.get(plan.prompt_aspect, "Square composition")
-        return (
-            f"Create a photorealistic cinematic photograph for a presentation slide visual. "
-            f"{aspect_hint}. "
-            f"Topic: {title}. Context: {context}. "
-            f"Lighting mood: {accent}. "
-            "Natural lighting, realistic materials, depth of field, high detail. "
-            "One clear subject that explains the topic. "
-            "No text, no logos, no watermarks, no slide UI, no illustration style, no cartoon, no diagram."
-        )
+        return build_scene_photo_prompt(scene, plan.prompt_aspect)

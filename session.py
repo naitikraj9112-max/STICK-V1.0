@@ -35,6 +35,7 @@ class PresentationSession(BaseModel):
     """Lifecycle of one running presentation interaction."""
 
     session_id: str = Field(default_factory=lambda: str(uuid4()))
+    user_id: str = "local-user"
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
     status: SessionStatus = "created"
@@ -83,6 +84,7 @@ def session_summary(session: PresentationSession) -> dict:
     """Public session metadata for health and frontend responses."""
     return {
         "session_id": session.session_id,
+        "user_id": session.user_id,
         "status": session.status,
         "connection_status": session.connection_status,
         "created_at": session.created_at.isoformat(),

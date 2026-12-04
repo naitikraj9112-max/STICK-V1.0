@@ -5,6 +5,7 @@ unaware that the current implementation is Neon PostgreSQL.
 """
 
 from abc import ABC, abstractmethod
+from threading import Lock, local
 
 try:
     import psycopg
@@ -15,6 +16,10 @@ except ImportError:  # Allows the presentation to start in fallback mode before 
 
 from config import DATABASE_TIMEOUT_SECONDS, DATABASE_URL
 from memory.models import MemoryRecord, MemoryScope
+
+_INIT_LOCK = Lock()
+_INITIALIZED_URLS: set[str] = set()
+_THREAD_CONNS = local()
 
 
 class MemoryRepositoryError(RuntimeError):
@@ -51,36 +56,44 @@ class PostgresMemoryRepository(MemoryRepository):
 
     table_name = "presentation_memories"
 
-    def __init__(self, database_url: str | None = None):
+    def __init__(self, database_url: str | None = None, initialize_schema: bool = True):
         self.database_url = database_url or DATABASE_URL
         if not self.database_url or psycopg is None:
             raise MemoryRepositoryError("PostgreSQL memory is not configured")
-        self.initialize()
+        if initialize_schema:
+            self.initialize()
 
     def initialize(self) -> None:
-        """Create the single memory table and indexes safely on every application start."""
-        statements = [
-            f"""CREATE TABLE IF NOT EXISTS {self.table_name} (
-                id UUID PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                presentation_id TEXT,
-                session_id TEXT,
-                memory_type TEXT NOT NULL,
-                content JSONB NOT NULL,
-                importance DOUBLE PRECISION NOT NULL,
-                metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb,
-                created_at TIMESTAMPTZ NOT NULL,
-                updated_at TIMESTAMPTZ NOT NULL
-            )""",
-            f"CREATE INDEX IF NOT EXISTS idx_{self.table_name}_scope ON {self.table_name} (user_id, presentation_id, memory_type)",
-            f"CREATE INDEX IF NOT EXISTS idx_{self.table_name}_session ON {self.table_name} (user_id, presentation_id, session_id)",
-        ]
-        try:
-            with self._connect() as connection, connection.cursor() as cursor:
-                for statement in statements:
-                    cursor.execute(statement)
-        except Exception as error:
-            raise MemoryRepositoryError("PostgreSQL schema initialization failed") from error
+        """Create the single memory table and indexes once per database URL."""
+        with _INIT_LOCK:
+            if self.database_url in _INITIALIZED_URLS:
+                return
+            statements = [
+                f"""CREATE TABLE IF NOT EXISTS {self.table_name} (
+                    id UUID PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    presentation_id TEXT,
+                    session_id TEXT,
+                    memory_type TEXT NOT NULL,
+                    content JSONB NOT NULL,
+                    importance DOUBLE PRECISION NOT NULL,
+                    metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb,
+                    created_at TIMESTAMPTZ NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL
+                )""",
+                f"CREATE INDEX IF NOT EXISTS idx_{self.table_name}_scope ON {self.table_name} (user_id, presentation_id, memory_type)",
+                f"CREATE INDEX IF NOT EXISTS idx_{self.table_name}_session ON {self.table_name} (user_id, presentation_id, session_id)",
+            ]
+            try:
+                def _init(connection):
+                    with connection.cursor() as cursor:
+                        for statement in statements:
+                            cursor.execute(statement)
+
+                self._run_with_conn(_init)
+                _INITIALIZED_URLS.add(self.database_url)
+            except Exception as error:
+                raise MemoryRepositoryError("PostgreSQL schema initialization failed") from error
 
     def get_working(self, scope: MemoryScope) -> dict[str, MemoryRecord]:
         query = f"""SELECT id, user_id, presentation_id, session_id, memory_type, content,
@@ -95,10 +108,13 @@ class PostgresMemoryRepository(MemoryRepository):
                            WHERE user_id = %s AND presentation_id = %s AND session_id = %s
                            AND memory_type = 'working_memory'"""
         try:
-            with self._connect() as connection, connection.cursor() as cursor:
-                cursor.execute(delete_query, (scope.user_id, scope.presentation_id, scope.session_id))
-                for record in records.values():
-                    self._upsert(cursor, record)
+            def _save(connection):
+                with connection.transaction(), connection.cursor() as cursor:
+                    cursor.execute(delete_query, (scope.user_id, scope.presentation_id, scope.session_id))
+                    for record in records.values():
+                        self._upsert(cursor, record)
+
+            self._run_with_conn(_save)
         except Exception as error:
             raise MemoryRepositoryError("PostgreSQL working-memory write failed") from error
 
@@ -117,8 +133,11 @@ class PostgresMemoryRepository(MemoryRepository):
 
     def save_record(self, record: MemoryRecord) -> None:
         try:
-            with self._connect() as connection, connection.cursor() as cursor:
-                self._upsert(cursor, record)
+            def _save(connection):
+                with connection.cursor() as cursor:
+                    self._upsert(cursor, record)
+
+            self._run_with_conn(_save)
         except Exception as error:
             raise MemoryRepositoryError("PostgreSQL memory write failed") from error
 
@@ -127,8 +146,11 @@ class PostgresMemoryRepository(MemoryRepository):
 
     def health(self) -> bool:
         try:
-            with self._connect() as connection, connection.cursor() as cursor:
-                cursor.execute("SELECT 1")
+            def _ping(connection):
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT 1")
+
+            self._run_with_conn(_ping)
             return True
         except Exception:
             return False
@@ -147,21 +169,57 @@ class PostgresMemoryRepository(MemoryRepository):
 
     def _fetch(self, query: str, parameters: tuple) -> list[MemoryRecord]:
         try:
-            with self._connect() as connection, connection.cursor() as cursor:
-                cursor.execute(query, parameters)
-                return [self._record_from_row(row) for row in cursor.fetchall()]
+            def _run(connection):
+                with connection.cursor() as cursor:
+                    cursor.execute(query, parameters)
+                    return [self._record_from_row(row) for row in cursor.fetchall()]
+
+            return self._run_with_conn(_run)
         except Exception as error:
             raise MemoryRepositoryError("PostgreSQL memory read failed") from error
 
     def _execute(self, query: str, parameters: tuple) -> None:
         try:
-            with self._connect() as connection, connection.cursor() as cursor:
-                cursor.execute(query, parameters)
+            def _run(connection):
+                with connection.cursor() as cursor:
+                    cursor.execute(query, parameters)
+
+            self._run_with_conn(_run)
         except Exception as error:
             raise MemoryRepositoryError("PostgreSQL memory write failed") from error
 
+    def _get_conn(self):
+        pool = getattr(_THREAD_CONNS, "conns", None)
+        if pool is None:
+            pool = {}
+            _THREAD_CONNS.conns = pool
+        conn = pool.get(self.database_url)
+        if conn is None or conn.closed or getattr(conn, "broken", False):
+            conn = psycopg.connect(self.database_url, connect_timeout=DATABASE_TIMEOUT_SECONDS, autocommit=True)
+            pool[self.database_url] = conn
+        return conn
+
+    def _drop_conn(self) -> None:
+        pool = getattr(_THREAD_CONNS, "conns", None) or {}
+        conn = pool.pop(self.database_url, None)
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _run_with_conn(self, operation):
+        for attempt in range(2):
+            conn = self._get_conn()
+            try:
+                return operation(conn)
+            except psycopg.OperationalError:
+                self._drop_conn()
+                if attempt == 1:
+                    raise
+
     def _connect(self):
-        # The URL is never logged or sent outside this server-side repository.
+        # Kept for compatibility; callers use _run_with_conn for thread-local connection reuse.
         return psycopg.connect(self.database_url, connect_timeout=DATABASE_TIMEOUT_SECONDS)
 
     @staticmethod

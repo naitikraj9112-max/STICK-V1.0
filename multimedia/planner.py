@@ -8,11 +8,30 @@ from multimedia.models import MediaPlan, SceneMediaPlan
 
 
 ACCENT_DESCRIPTIONS = {
-    "ember": "electric orange-red",
-    "lime": "acid lime green",
-    "sky": "clear cyan blue",
-    "violet": "luminous violet",
+    "ember": "warm amber light",
+    "lime": "fresh natural daylight",
+    "sky": "crisp natural daylight",
+    "violet": "soft twilight studio light",
 }
+
+
+def build_scene_photo_prompt(scene: dict, aspect: str = "square") -> str:
+    """Build a clean photographic prompt without layout words that cause rendered text."""
+    content = scene.get("content") or {}
+    accent = ACCENT_DESCRIPTIONS.get(content.get("accent", "sky"), "crisp natural daylight")
+    title = str(content.get("title") or "").strip()
+    subtitle = str(content.get("subtitle") or "").strip()
+    aspect_hint = {
+        "square": "Square editorial photograph",
+        "landscape": "Landscape editorial photograph",
+        "wide": "Wide cinematic photograph",
+    }.get(aspect, "Square editorial photograph")
+    subject = f"{title}. {subtitle}".strip(". ")
+    return (
+        f"{aspect_hint} depicting the real-world subject: {subject}. "
+        f"Lighting: {accent}, realistic textures, shallow depth of field, DSLR 35mm lens. "
+        "Pure photography only — zero text, zero words, zero labels, zero signs, zero screens, zero illustrations."
+    )
 
 
 class MultimediaPlanner:
@@ -67,32 +86,7 @@ class MultimediaPlanner:
         )
 
     def _image_prompt(self, scene: dict, plan) -> str:
-        content = scene.get("content") or {}
-        accent = ACCENT_DESCRIPTIONS.get(content.get("accent", "sky"), "clear cyan blue")
-        title = content.get("title", "")
-        subtitle = content.get("subtitle", "")
-        stage = scene.get("presentation_stage", "other")
-        section = STAGE_SECTION_LABEL.get(stage, "Section")
-        cards = content.get("card_items") or []
-        card_summary = "; ".join(
-            f"{item.get('title', '')}: {item.get('body', '')}".strip(": ")
-            for item in cards[:3]
-            if item.get("title")
-        )
-        context = subtitle
-        if card_summary:
-            context = f"{subtitle}. Key points: {card_summary}" if subtitle else f"Key points: {card_summary}"
-        aspect_hint = {
-            "square": "Square composition",
-            "landscape": "Landscape composition",
-            "wide": "Wide cinematic composition",
-        }.get(plan.prompt_aspect, "Square composition")
-        return (
-            f"Create a photorealistic cinematic photograph for a presentation slide visual. "
-            f"{aspect_hint}. Section: {section}. Topic: {title}. Context: {context}. "
-            f"Lighting mood: {accent}. Natural lighting, realistic materials, depth of field. "
-            f"No text, no logos, no watermarks, no slide UI, no illustration style."
-        )
+        return build_scene_photo_prompt(scene, getattr(plan, "prompt_aspect", "square"))
 
     def _narration_prompt(self, scene: dict, previous: dict | None, nxt: dict | None, goal: str, audience: str) -> str:
         content = scene.get("content") or {}

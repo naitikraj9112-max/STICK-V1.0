@@ -32,21 +32,23 @@ class EdgeTTSProvider(TTSProvider):
         except ImportError:
             return False
 
-    def _resolve_voice(self) -> str:
+    def _resolve_voice(self, language: str | None = None) -> str:
         # If TTS_VOICE looks like a full Edge voice ID, use it directly
         if TTS_VOICE and "-" in TTS_VOICE and "Neural" in TTS_VOICE:
             return TTS_VOICE
-        # Otherwise match by configured presentation language
-        lang = (PRESENTATION_LANGUAGE or "en").split("-")[0].lower()
+        # Otherwise match by session or configured presentation language
+        lang = (language or PRESENTATION_LANGUAGE or "en").split("-")[0].lower()
         return DEFAULT_VOICES.get(lang, "en-US-GuyNeural")
 
-    def synthesize(self, text: str, output_path: Path, correlation_id: str = "-") -> dict:
+    def synthesize(
+        self, text: str, output_path: Path, correlation_id: str = "-", language: str | None = None
+    ) -> dict:
         if not self.available:
             raise RuntimeError("edge-tts is not installed")
 
         import edge_tts
 
-        voice = self._resolve_voice()
+        voice = self._resolve_voice(language)
         target = output_path.with_suffix(".mp3")
         target.parent.mkdir(parents=True, exist_ok=True)
 

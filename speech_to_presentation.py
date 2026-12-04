@@ -9,14 +9,11 @@ import json
 import logging
 import sys
 import time
-import urllib.error
 import urllib.request
 from typing import Optional
 
-from config import DEEPSEEK_API_KEY, PRESENTATION_PORT
+from config import PRESENTATION_PORT
 from planner import presenter_planner
-from presentation_context import build_presentation_context
-from realtime_director import normalize_realtime_payload
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 LOGGER = logging.getLogger("speech_to_presentation")
@@ -77,6 +74,30 @@ def ensure_server_session(specific_session_id: Optional[str] = None) -> tuple[st
 def fetch_presentation(session_id: str) -> dict:
     """Fetch current presentation deck from server."""
     return http_get(f"/presentation?session_id={session_id}")
+
+
+def _rendered_to_raw_state(rendered: dict) -> dict:
+    """Convert a GET /presentation response back into raw presentation_state shape."""
+    def _unwrap(scene: dict | None) -> dict:
+        if not scene:
+            return {}
+        if "content" in scene:
+            return scene
+        component = str(scene.get("component") or "HeroScene")
+        kind = component.removesuffix("Scene").lower() or "hero"
+        return {
+            "id": scene.get("id", ""),
+            "kind": kind if kind in {"hero", "cards", "pipeline", "metric", "quote"} else "hero",
+            "status": scene.get("status", "editing"),
+            "content": scene.get("props") or {},
+        }
+
+    return {
+        "current_scene": _unwrap(rendered.get("current_scene")),
+        "completed_scenes": [_unwrap(s) for s in (rendered.get("completed_scenes") or [])],
+        "theme": rendered.get("theme") or {},
+        "metadata": rendered.get("metadata") or {},
+    }
 
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -147,7 +168,7 @@ def process_speech_chunk(
 
     # Method 2 (Fallback): Direct planner invoke -> /scene stage
     current_pres = fetch_presentation(session_id)
-    scene_decision = presenter_planner(speech_chunk, current_pres)
+    scene_decision = presenter_planner(speech_chunk, _rendered_to_raw_state(current_pres))
     print(f"   AI Plan: action={scene_decision.get('action')} kind={scene_decision.get('kind')} title=\"{scene_decision.get('title')}\"")
 
     stage_result = http_post(

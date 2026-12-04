@@ -37,9 +37,6 @@ topic change that deserves a presentation update. Also treat a clear spoken
 slide-building direction (such as "introduce the topic", "explain the problem",
 "compare the options", or "add a slide about benefits") as an actionable request
 to build presentation content. These are not disposable meta-instructions: the
-planner should apply them to the current topic and deck context. When the previous
-snapshot is empty and the latest contains a complete spoken sentence, should_plan
-should usually be true. Do not trigger for partial phrases, filler, or when the
-latest snapshot is essentially the same as the previous one with no new request.
+planner should apply them to the current topic and deck context. When the previous snapshot is empty, or the latest snapshot adds even 1-2 complete spoken sentences (roughly 7+ words) with a concrete point, problem, solution, or section direction, set should_plan to true right away so live slides update promptly. Do not trigger for tiny filler fragments or when the latest snapshot repeats what was already said.
 approved_content must contain only the newly approved idea or slide direction."""
         return retry_call(lambda: self.detector.invoke(prompt), "semantic detector", correlation_id)

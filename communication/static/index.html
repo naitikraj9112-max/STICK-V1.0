@@ -122,6 +122,74 @@
         font-weight: 800;
       }
       .nav-spacer { flex: 1; }
+      .account-card {
+        display: flex;
+        flex-direction: column;
+        gap: var(--s2);
+        padding: var(--s3);
+        border: 1px solid var(--border);
+        border-radius: var(--r-md);
+        background: var(--bg-surface);
+      }
+      .account-row {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+        min-width: 0;
+      }
+      .account-avatar {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        object-fit: cover;
+        flex-shrink: 0;
+        background: var(--ink);
+        color: var(--paper);
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .account-meta { min-width: 0; flex: 1; }
+      .account-meta strong {
+        display: block;
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .account-meta small {
+        display: block;
+        font-size: 10px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .account-btn {
+        width: 100%;
+        min-height: 30px;
+        padding: 0 var(--s2);
+        border: 1px solid var(--border);
+        border-radius: var(--r-sm);
+        background: var(--bg-elevated);
+        font-size: 11px;
+        font-weight: 600;
+        text-align: center;
+      }
+      .account-btn:hover { background: var(--bg-hover); }
+      .header-auth-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 32px;
+        padding: 0 10px;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        background: var(--bg-surface);
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .header-auth-link:hover { background: var(--bg-hover); }
 
       /* ── Header ── */
       .header {
@@ -335,6 +403,7 @@
       .stage-shell {
         flex: 1;
         display: flex; flex-direction: column;
+        justify-content: flex-start;
         min-height: 0;
       }
       .stage-shell.has-slides .stage-toolbar {
@@ -353,12 +422,13 @@
       }
       .stage-frame {
         position: relative;
-        flex: 1;
+        flex: 0 1 auto;
+        width: 100%;
         display: flex; flex-direction: column;
-        min-height: 280px;
+        min-height: 240px;
         border: 1px solid rgba(17, 17, 15, 0.32);
         border-radius: 3px;
-        background: #181816;
+        background: var(--canvas);
         overflow: hidden;
         box-shadow: 0 30px 70px rgba(27, 26, 22, 0.2);
       }
@@ -373,6 +443,7 @@
       .stage-frame:fullscreen .export-panel { display: none !important; }
       .stage-frame:fullscreen .stage-canvas {
         flex: 1;
+        max-height: none;
         aspect-ratio: unset;
         height: 100%;
       }
@@ -392,7 +463,7 @@
 
       .stage-canvas {
         position: relative;
-        flex: 1;
+        width: 100%;
         aspect-ratio: 16 / 9;
         max-height: min(calc(100svh - 300px), 68vh);
         overflow: hidden;
@@ -759,6 +830,8 @@
       .scene-layer.scene-editorial .scene-eyebrow { color: var(--ink); }
       .scene-layer.scene-editorial .scene-title { color: #111827; max-width: 16ch; font-size: clamp(1.35rem, 3.4cqw, 2.4rem); }
       .scene-layer.scene-editorial .scene-subtitle { color: #4b5563; max-width: 36ch; }
+      .scene-layer.scene-editorial .layout-full-width .scene-title { max-width: 28ch; }
+      .scene-layer.scene-editorial .layout-full-width .scene-subtitle { max-width: 60ch; }
       .scene-layer.scene-editorial .hero-subtitle-row {
         display: flex;
         align-items: flex-start;
@@ -1309,6 +1382,16 @@
         <a class="nav-item is-active" href="#workspace"><i data-lucide="radio"></i><span>Live Session</span></a>
         <a class="nav-item" href="#outputs-panel"><i data-lucide="download"></i><span>Exports</span></a>
         <div class="nav-spacer"></div>
+        <div class="account-card" id="account-card">
+          <div class="account-row">
+            <div class="account-avatar" id="account-avatar">G</div>
+            <div class="account-meta">
+              <strong id="account-name">Guest</strong>
+              <small id="account-email">Local session</small>
+            </div>
+          </div>
+          <button class="account-btn" id="account-action-btn" type="button">Sign in</button>
+        </div>
       </aside>
 
       <div class="app-main">
@@ -1333,6 +1416,7 @@
             <span class="dot" aria-hidden="true"></span>
             <span id="conn-chip-label">Ready</span>
           </div>
+          <button class="header-auth-link" id="header-auth-btn" type="button">Account</button>
           <button class="btn-mute" id="mute-btn" type="button" aria-label="Mute microphone" title="Mute microphone (Shortcut: M)">
             <i data-lucide="mic"></i>
             <span id="mute-label">Mute</span>
@@ -1613,6 +1697,8 @@
       let transcriptQueue = Promise.resolve();
       let lastSentTranscript = "";
       let speechFlushTimer = null;
+      let sarvamPartialFlushTimer = null;
+      let sarvamSubmittedPrefix = "";
       const STICK_LOGO_SRC = "/static/stick-logo.svg";
       let cachedSlides = [];
       let cachedCoverSlide = null;
@@ -1631,17 +1717,23 @@
       let sarvamAudioContext = null;
       let sarvamAudioSource = null;
       let sarvamAudioProcessor = null;
+      let sarvamWorkletNode = null;
+      let sarvamWorkletUrl = null;
       let sarvamSilentGain = null;
       let sarvamRecorder = null;
       let sarvamMicrophone = null;
       let sarvamQueue = Promise.resolve();
       let sessionId = null;
+      let createSessionPromise = null;
+      let cachedHealth = null;
       let connectionLabel = "disconnected";
       let sessionStatus = "created";
       let generationPhase = "idle";
       let videoPhase = "idle";
       let liveImageryPhase = "idle";
       let generationPollTimer = null;
+      let isPollInFlight = false;
+      let lastOutputsSignature = "";
       let lastPollMs = 0;
       let presentationStage = "introduction";
       let lastErrorMessage = "";
@@ -1701,6 +1793,61 @@
         generationPollTimer = setInterval(updateGenerationStatus, busy ? 500 : 1500);
       }
 
+      async function loadAuthProfile() {
+        const avatarEl = document.getElementById("account-avatar");
+        const nameEl = document.getElementById("account-name");
+        const emailEl = document.getElementById("account-email");
+        const actionBtn = document.getElementById("account-action-btn");
+        const headerBtn = document.getElementById("header-auth-btn");
+        try {
+          const res = await fetch("/auth/me");
+          if (!res.ok) return;
+          const info = await res.json();
+          const user = info.user;
+          if (info.authenticated && user) {
+            const displayName = user.name || user.email || "Signed in";
+            nameEl.textContent = displayName;
+            emailEl.textContent = user.email || "Google account";
+            if (user.avatar_url) {
+              const img = document.createElement("img");
+              img.className = "account-avatar";
+              img.src = user.avatar_url;
+              img.alt = displayName;
+              img.referrerPolicy = "no-referrer";
+              img.onerror = () => {
+                avatarEl.textContent = displayName.slice(0, 1).toUpperCase();
+                img.replaceWith(avatarEl);
+              };
+              avatarEl.replaceWith(img);
+            } else {
+              avatarEl.textContent = displayName.slice(0, 1).toUpperCase();
+            }
+            actionBtn.textContent = "Sign out";
+            headerBtn.textContent = "Sign out";
+            const doSignOut = async () => {
+              await fetch("/auth/logout", { method: "POST" });
+              window.location.assign("/login");
+            };
+            actionBtn.onclick = doSignOut;
+            headerBtn.onclick = doSignOut;
+          } else {
+            nameEl.textContent = "Guest mode";
+            emailEl.textContent = info.google_configured ? "Sign in to sync memory" : "Local session";
+            avatarEl.textContent = "G";
+            actionBtn.textContent = "Sign in with Google";
+            headerBtn.textContent = "Sign in";
+            const goLogin = async () => {
+              await fetch("/auth/logout", { method: "POST" });
+              window.location.assign("/login");
+            };
+            actionBtn.onclick = goLogin;
+            headerBtn.onclick = goLogin;
+          }
+        } catch (_) {}
+      }
+
+      loadAuthProfile();
+      fetch("/health?quick=1").then(r => r.ok ? r.json() : null).then(h => { if (h) cachedHealth = h; }).catch(() => {});
       createSession().then(async () => {
         await refreshPresentation();
         scheduleGenerationPoll();
@@ -1968,7 +2115,7 @@
           understand: hasTranscript ? "done" : (phase === "listening" || phase === "thinking") ? "active" : "",
           plan: (phase === "thinking" && !isStaging) ? "active" : (isStaging || hasSlides) ? (isStaging ? "" : "done") : "",
           build: isStaging ? "active" : hasSlides ? "done" : (phase === "building" ? "active" : ""),
-          media: imageryBusy ? "active" : imageryReady ? "done" : (videoBusy && ["generating_media", "synthesizing_audio"].includes(videoPhase) ? "active" : (videoReady || videoBusy) ? "done" : ""),
+          media: imageryBusy ? "active" : imageryReady ? "done" : (videoBusy && ["generating_media", "synthesizing_audio"].includes(videoPhase)) ? "active" : "",
           sync: deckReady ? "done" : deckBusy ? "active" : hasSlides ? "" : "",
           video: videoReady ? "done" : videoBusy ? "active" : "",
         };
@@ -2179,19 +2326,29 @@
       }
 
       async function createSession() {
-        const browserLanguage = (navigator.language || "en").toLowerCase();
-        const response = await fetch("/session", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ output_language: browserLanguage }),
-        });
-        if (!response.ok) throw new Error("Could not create presentation session");
-        const payload = await response.json();
-        sessionId = payload.session_id;
-        sessionStatus = payload.session?.status || "created";
-        updateSessionDebug(payload.session);
-        setConnection("disconnected", "Ready");
-        if (payload.presentation) renderPresentation(payload.presentation);
+        if (sessionId) return sessionId;
+        if (createSessionPromise) return createSessionPromise;
+        createSessionPromise = (async () => {
+          const browserLanguage = (navigator.language || "en").toLowerCase();
+          const response = await fetch("/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ output_language: browserLanguage }),
+          });
+          if (!response.ok) throw new Error("Could not create presentation session");
+          const payload = await response.json();
+          sessionId = payload.session_id;
+          sessionStatus = payload.session?.status || "created";
+          updateSessionDebug(payload.session);
+          if (connectionLabel !== "connecting") setConnection("disconnected", "Ready");
+          if (payload.presentation) renderPresentation(payload.presentation);
+          return sessionId;
+        })();
+        try {
+          return await createSessionPromise;
+        } finally {
+          createSessionPromise = null;
+        }
       }
 
       function updateSessionDebug(session) {
@@ -2206,28 +2363,35 @@
       async function startSpeechRecognition() {
         startButton.disabled = true;
         startButton.querySelector("strong").textContent = "Starting…";
+        startButton.querySelector("small").textContent = "Requesting microphone & connecting…";
         setConnection("connecting", "Connecting");
         try {
-          if (!sessionId) await createSession();
-          const healthResponse = await fetch("/health");
-          const health = await healthResponse.json();
+          const healthPromise = cachedHealth
+            ? Promise.resolve(cachedHealth)
+            : fetch("/health?quick=1").then(r => r.json()).then(h => { cachedHealth = h; return h; });
+          const [, health] = await Promise.all([
+            sessionId ? Promise.resolve(sessionId) : createSession(),
+            healthPromise,
+          ]);
           speechProvider = health.speech_recognition || "browser";
           const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
           if (!["sarvam", "sarvam-realtime"].includes(speechProvider) && !SpeechRecognitionAPI) {
             throw new Error("Speech recognition needs a configured Sarvam API key or a browser with speech recognition support.");
           }
-          const response = await fetch("/session/connect", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ session_id: sessionId }),
-          });
-          const payload = await response.json();
-          if (!response.ok) {
-            throw new Error(payload.error?.message || "Could not connect presentation session");
-          }
 
           if (speechProvider === "sarvam-realtime") {
-            await startSarvamRealtime(health.speech_recognition_websocket);
+            const [, ] = await Promise.all([
+              fetch("/session/connect", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ session_id: sessionId }),
+              }).then(async r => {
+                const payload = await r.json();
+                if (!r.ok) throw new Error(payload.error?.message || "Could not connect presentation session");
+                return payload;
+              }),
+              startSarvamRealtime(health.speech_recognition_websocket),
+            ]);
             isLive = true;
             startButton.classList.add("is-live");
             startButton.querySelector("strong").textContent = "Stop presentation";
@@ -2237,6 +2401,16 @@
             mountIcons(startButton);
             setConnection("connected", "Live · Sarvam");
             return;
+          }
+
+          const response = await fetch("/session/connect", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_id: sessionId }),
+          });
+          const payload = await response.json();
+          if (!response.ok) {
+            throw new Error(payload.error?.message || "Could not connect presentation session");
           }
 
           if (speechProvider === "sarvam") {
@@ -2249,7 +2423,7 @@
             startSarvamRecorder();
             startButton.classList.add("is-live");
             startButton.querySelector("strong").textContent = "Stop presentation";
-            startButton.querySelector("small").textContent = "Listening with Sarvam · transcript about every 12 seconds";
+            startButton.querySelector("small").textContent = "Listening with Sarvam · updates every ~5 seconds";
             startButton.querySelector(".btn-start-icon").innerHTML = '<i data-lucide="square"></i>';
             startButton.disabled = false;
             mountIcons(startButton);
@@ -2350,21 +2524,38 @@
           }
           startButton.disabled = false;
           startButton.querySelector("strong").textContent = "Start live presentation";
+          startButton.querySelector("small").textContent = "Speak naturally — Stick builds as you talk";
           lastErrorMessage = error.message;
           setConnection("error", error.message);
         }
+      }
+
+      function withTimeout(promise, ms, message) {
+        return Promise.race([
+          promise,
+          new Promise((_, reject) => window.setTimeout(() => reject(new Error(message)), ms)),
+        ]);
       }
 
       async function startSarvamRealtime(websocketUrl) {
         if (!websocketUrl || !navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
           throw new Error("Sarvam realtime speech input is unavailable in this browser. Update the browser or restart Stick.");
         }
-        sarvamSocket = new WebSocket(websocketUrl);
-        await new Promise((resolve, reject) => {
-          const timeout = window.setTimeout(() => reject(new Error("Sarvam speech connection timed out.")), 10000);
-          sarvamSocket.addEventListener("open", () => { clearTimeout(timeout); resolve(); }, { once: true });
-          sarvamSocket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Could not connect to Sarvam live transcription.")); }, { once: true });
+        const micPromise = withTimeout(
+          navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }),
+          15000,
+          "Microphone access timed out. Allow microphone access and try again."
+        );
+        const ws = new WebSocket(websocketUrl);
+        const wsReady = new Promise((resolve, reject) => {
+          const timeout = window.setTimeout(() => reject(new Error("Sarvam speech connection timed out.")), 8000);
+          ws.addEventListener("open", () => { clearTimeout(timeout); resolve(ws); }, { once: true });
+          ws.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Could not connect to Sarvam live transcription.")); }, { once: true });
         });
+
+        const [micStream, openSocket] = await Promise.all([micPromise, wsReady]);
+        sarvamMicrophone = micStream;
+        sarvamSocket = openSocket;
         sarvamSocket.addEventListener("message", handleSarvamRealtimeMessage);
         sarvamSocket.addEventListener("close", () => {
           if (isLive && speechProvider === "sarvam-realtime") {
@@ -2374,42 +2565,114 @@
           }
         });
 
-        sarvamMicrophone = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
         sarvamMicrophone.getAudioTracks().forEach(track => { track.enabled = !isMuted; });
         sarvamAudioContext = new AudioContext({ sampleRate: 16000 });
-        await sarvamAudioContext.resume();
+        await withTimeout(sarvamAudioContext.resume(), 1500, "Audio engine timed out.").catch(() => {});
         sarvamAudioSource = sarvamAudioContext.createMediaStreamSource(sarvamMicrophone);
-        sarvamAudioProcessor = sarvamAudioContext.createScriptProcessor(4096, 1, 1);
         sarvamSilentGain = sarvamAudioContext.createGain();
         sarvamSilentGain.gain.value = 0;
-        sarvamAudioProcessor.onaudioprocess = event => {
-          if (!sarvamSocket || sarvamSocket.readyState !== WebSocket.OPEN) return;
-          const input = event.inputBuffer.getChannelData(0);
-          const ratio = sarvamAudioContext.sampleRate / 16000;
-          const length = Math.floor(input.length / ratio);
-          if (!length) return;
-          const pcm = new Int16Array(length);
-          for (let index = 0; index < length; index += 1) {
-            const position = index * ratio;
-            const left = Math.floor(position);
-            const fraction = position - left;
-            const sample = input[left] * (1 - fraction) + input[Math.min(left + 1, input.length - 1)] * fraction;
-            pcm[index] = Math.max(-1, Math.min(1, sample)) < 0
-              ? Math.max(-32768, Math.round(sample * 32768))
-              : Math.min(32767, Math.round(sample * 32767));
-          }
-          const bytes = new Uint8Array(pcm.buffer);
+
+        const sendPcmChunk = pcm => {
+          if (!sarvamSocket || sarvamSocket.readyState !== WebSocket.OPEN || !pcm.length) return;
+          const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
           let binary = "";
           for (let offset = 0; offset < bytes.length; offset += 1) binary += String.fromCharCode(bytes[offset]);
           sarvamSocket.send(JSON.stringify({ event: "audio_input", audio: btoa(binary) }));
         };
-        sarvamAudioSource.connect(sarvamAudioProcessor);
-        sarvamAudioProcessor.connect(sarvamSilentGain);
+
+        let workletLoaded = false;
+        if (sarvamAudioContext.audioWorklet && window.AudioWorkletNode) {
+          try {
+            const processorCode = `
+              class StickPcmProcessor extends AudioWorkletProcessor {
+                constructor() {
+                  super();
+                  this._chunks = [];
+                  this._samples = 0;
+                }
+                process(inputs) {
+                  const input = inputs[0]?.[0];
+                  if (!input || !input.length) return true;
+                  this._chunks.push(new Float32Array(input));
+                  this._samples += input.length;
+                  if (this._samples >= 2048) {
+                    const merged = new Float32Array(this._samples);
+                    let offset = 0;
+                    for (const chunk of this._chunks) {
+                      merged.set(chunk, offset);
+                      offset += chunk.length;
+                    }
+                    this._chunks = [];
+                    this._samples = 0;
+                    const ratio = sampleRate / 16000;
+                    const length = Math.floor(merged.length / ratio);
+                    if (length > 0) {
+                      const pcm = new Int16Array(length);
+                      for (let i = 0; i < length; i += 1) {
+                        const pos = i * ratio;
+                        const left = Math.floor(pos);
+                        const frac = pos - left;
+                        const sample = merged[left] * (1 - frac) + merged[Math.min(left + 1, merged.length - 1)] * frac;
+                        pcm[i] = sample < 0 ? Math.max(-32768, Math.round(sample * 32768)) : Math.min(32767, Math.round(sample * 32767));
+                      }
+                      this.port.postMessage(pcm.buffer, [pcm.buffer]);
+                    }
+                  }
+                  return true;
+                }
+              }
+              registerProcessor("stick-pcm-processor", StickPcmProcessor);
+            `;
+            sarvamWorkletUrl = URL.createObjectURL(new Blob([processorCode], { type: "application/javascript" }));
+            await withTimeout(sarvamAudioContext.audioWorklet.addModule(sarvamWorkletUrl), 1500, "AudioWorklet timeout");
+            sarvamWorkletNode = new AudioWorkletNode(sarvamAudioContext, "stick-pcm-processor");
+            sarvamWorkletNode.port.onmessage = event => sendPcmChunk(new Int16Array(event.data));
+            sarvamAudioSource.connect(sarvamWorkletNode);
+            sarvamWorkletNode.connect(sarvamSilentGain);
+            workletLoaded = true;
+          } catch (_) {
+            if (sarvamWorkletUrl) {
+              URL.revokeObjectURL(sarvamWorkletUrl);
+              sarvamWorkletUrl = null;
+            }
+          }
+        }
+        if (!workletLoaded) {
+          sarvamAudioProcessor = sarvamAudioContext.createScriptProcessor(4096, 1, 1);
+          sarvamAudioProcessor.onaudioprocess = event => {
+            const input = event.inputBuffer.getChannelData(0);
+            const ratio = sarvamAudioContext.sampleRate / 16000;
+            const length = Math.floor(input.length / ratio);
+            if (!length) return;
+            const pcm = new Int16Array(length);
+            for (let index = 0; index < length; index += 1) {
+              const position = index * ratio;
+              const left = Math.floor(position);
+              const fraction = position - left;
+              const sample = input[left] * (1 - fraction) + input[Math.min(left + 1, input.length - 1)] * fraction;
+              pcm[index] = Math.max(-1, Math.min(1, sample)) < 0
+                ? Math.max(-32768, Math.round(sample * 32768))
+                : Math.min(32767, Math.round(sample * 32767));
+            }
+            sendPcmChunk(pcm);
+          };
+          sarvamAudioSource.connect(sarvamAudioProcessor);
+          sarvamAudioProcessor.connect(sarvamSilentGain);
+        }
         sarvamSilentGain.connect(sarvamAudioContext.destination);
         isLive = true;
       }
 
       function stopSarvamRealtime() {
+        if (sarvamWorkletNode) {
+          sarvamWorkletNode.port.onmessage = null;
+          sarvamWorkletNode.disconnect();
+          sarvamWorkletNode = null;
+        }
+        if (sarvamWorkletUrl) {
+          URL.revokeObjectURL(sarvamWorkletUrl);
+          sarvamWorkletUrl = null;
+        }
         if (sarvamAudioProcessor) {
           sarvamAudioProcessor.disconnect();
           sarvamAudioProcessor.onaudioprocess = null;
@@ -2433,34 +2696,85 @@
           sarvamSocket.close();
         }
         sarvamSocket = null;
+        if (sarvamPartialFlushTimer) {
+          clearTimeout(sarvamPartialFlushTimer);
+          sarvamPartialFlushTimer = null;
+        }
+        sarvamSubmittedPrefix = "";
+      }
+
+      function extractUnsentTail(fullText, sentPrefix) {
+        const cleanFull = String(fullText || "").replace(/\s+/g, " ").trim();
+        const cleanSent = String(sentPrefix || "").replace(/\s+/g, " ").trim();
+        if (!cleanSent) return cleanFull;
+        if (cleanFull.toLowerCase() === cleanSent.toLowerCase()) return "";
+        if (cleanFull.toLowerCase().startsWith(cleanSent.toLowerCase())) {
+          return cleanFull.slice(cleanSent.length).replace(/^[\s,.;:!?-]+/, "").trim();
+        }
+        return cleanFull;
+      }
+
+      function flushSarvamPartial(rawText, detectedLanguage = "") {
+        if (sarvamPartialFlushTimer) {
+          clearTimeout(sarvamPartialFlushTimer);
+          sarvamPartialFlushTimer = null;
+        }
+        const text = String(rawText || "").replace(/\s+/g, " ").trim();
+        const tail = extractUnsentTail(text, sarvamSubmittedPrefix);
+        if (!tail || tail.split(/\s+/).length < 6) return;
+        sarvamSubmittedPrefix = text;
+        turnCount += 1;
+        thinkingUntil = Date.now() + THINKING_MS;
+        transcriptQueue = transcriptQueue.then(() => submitTranscript(tail, detectedLanguage)).catch(error => {
+          lastErrorMessage = error.message;
+          setConnection("error", error.message);
+        });
       }
 
       function handleSarvamRealtimeMessage(message) {
         let payload;
         try { payload = JSON.parse(message.data); } catch { return; }
+        const detectedLanguage = (payload.language && (payload.language_confidence == null || payload.language_confidence >= 0.7))
+          ? String(payload.language)
+          : "";
         if (payload.event === "transcript.partial") {
           if (isMuted) {
             partial.delete("sarvam");
             return;
           }
-          const text = String(payload.text || "").trim();
+          const text = String(payload.text || "").replace(/\s+/g, " ").trim();
           if (text) partial.set("sarvam", text);
           else partial.delete("sarvam");
           renderTranscript();
+          if (sarvamPartialFlushTimer) {
+            clearTimeout(sarvamPartialFlushTimer);
+            sarvamPartialFlushTimer = null;
+          }
+          const unsent = extractUnsentTail(text, sarvamSubmittedPrefix);
+          const words = unsent ? unsent.split(/\s+/).length : 0;
+          if (words >= 12 && /[.?!]\s*$/.test(text)) {
+            flushSarvamPartial(text, detectedLanguage);
+          } else if (words >= 6) {
+            sarvamPartialFlushTimer = window.setTimeout(() => flushSarvamPartial(text, detectedLanguage), 900);
+          }
           return;
         }
         if (payload.event === "transcript.final") {
+          if (sarvamPartialFlushTimer) {
+            clearTimeout(sarvamPartialFlushTimer);
+            sarvamPartialFlushTimer = null;
+          }
           const text = String(payload.text || "").replace(/\s+/g, " ").trim();
+          const remaining = extractUnsentTail(text, sarvamSubmittedPrefix);
+          sarvamSubmittedPrefix = "";
           partial.delete("sarvam");
           if (!text) { renderTranscript(); return; }
-          const detectedLanguage = (payload.language && (payload.language_confidence == null || payload.language_confidence >= 0.7))
-            ? String(payload.language)
-            : "";
           completed.push(text);
+          renderTranscript();
+          if (!remaining || remaining.split(/\s+/).length < 2) return;
           turnCount += 1;
           thinkingUntil = Date.now() + THINKING_MS;
-          renderTranscript();
-          transcriptQueue = transcriptQueue.then(() => submitTranscript(text, detectedLanguage)).catch(error => {
+          transcriptQueue = transcriptQueue.then(() => submitTranscript(remaining, detectedLanguage)).catch(error => {
             lastErrorMessage = error.message;
             setConnection("error", error.message);
           });
@@ -2509,7 +2823,7 @@
         recorder.start();
         window.setTimeout(() => {
           if (isLive && sarvamRecorder === recorder && recorder.state === "recording") recorder.stop();
-        }, 12000);
+        }, 5000);
       }
 
       async function transcribeSarvamClip(audio) {
@@ -2749,72 +3063,92 @@
       }
 
       async function updateGenerationStatus() {
-        if (!sessionId) return;
-        const started = performance.now();
-        const response = await fetch(`/presentation?session_id=${encodeURIComponent(sessionId)}`);
-        lastPollMs = Math.round(performance.now() - started);
-        if (!response.ok) return;
-        const presentation = await response.json();
-        const session = presentation.session || {};
-        sessionStatus = session.status || sessionStatus;
-        updateSessionDebug(session);
-        syncPresentationMeta(presentation);
-        renderPresentation(presentation);
+        if (!sessionId || isPollInFlight) return;
+        isPollInFlight = true;
+        try {
+          const started = performance.now();
+          const response = await fetch(`/presentation?session_id=${encodeURIComponent(sessionId)}`);
+          lastPollMs = Math.round(performance.now() - started);
+          if (!response.ok) return;
+          const presentation = await response.json();
+          const session = presentation.session || {};
+          sessionStatus = session.status || sessionStatus;
+          updateSessionDebug(session);
+          syncPresentationMeta(presentation);
+          renderPresentation(presentation);
 
-        const generation = presentation.generation || {};
-        generationPhase = generation.status || "idle";
-        const info = GENERATION_LABELS[generationPhase] || GENERATION_LABELS.idle;
-        generationStatus.textContent = generation.status === "ready" ? "Ready" : generation.status === "generating" || generation.status === "validating" ? "Generating…" : info.title;
-        generationDetail.textContent = generation.message || info.detail;
+          const generation = presentation.generation || {};
+          generationPhase = generation.status || "idle";
+          const info = GENERATION_LABELS[generationPhase] || GENERATION_LABELS.idle;
+          generationStatus.textContent = generation.status === "ready" ? "Ready" : generation.status === "generating" || generation.status === "validating" ? "Generating…" : info.title;
+          generationDetail.textContent = generation.message || info.detail;
 
-        const pptReady = generation.status === "ready" || (generation.status === "error" && generation.artifact_path);
-        outputPptx.dataset.status = pptReady ? "ready" : ["generating", "validating"].includes(generationPhase) ? "generating" : generationPhase === "error" ? "error" : "idle";
-        if (pptReady) downloadLink.href = `/presentation/download?session_id=${encodeURIComponent(sessionId)}`;
+          const pptReady = generation.status === "ready" || (generation.status === "error" && generation.artifact_path);
+          outputPptx.dataset.status = pptReady ? "ready" : ["generating", "validating"].includes(generationPhase) ? "generating" : generationPhase === "error" ? "error" : "idle";
+          if (pptReady) downloadLink.href = `/presentation/download?session_id=${encodeURIComponent(sessionId)}`;
 
-        const video = presentation.video || {};
-        videoPhase = video.status || "idle";
-        const videoInfo = VIDEO_LABELS[videoPhase] || VIDEO_LABELS.idle;
+          const video = presentation.video || {};
+          videoPhase = video.status || "idle";
+          const videoInfo = VIDEO_LABELS[videoPhase] || VIDEO_LABELS.idle;
+          const videoReady = video.status === "ready" && video.artifact_path;
+          const videoBusy = ["planning", "generating_media", "synthesizing_audio", "composing", "rendering"].includes(videoPhase);
 
-        const liveImagery = presentation.live_imagery || {};
-        if (!liveImagery.image_provider_configured) {
-          liveImageryPhase = "unavailable";
-        } else if (liveImagery.generating) {
-          liveImageryPhase = "generating";
-        } else if (liveImagery.last_error) {
-          liveImageryPhase = "error";
-        } else if (liveImagery.ready_count > 0) {
-          liveImageryPhase = "ready";
-        } else {
-          liveImageryPhase = "idle";
+          const liveImagery = presentation.live_imagery || {};
+          if (!liveImagery.image_provider_configured) {
+            liveImageryPhase = "unavailable";
+          } else if (liveImagery.generating) {
+            liveImageryPhase = "generating";
+          } else if (liveImagery.last_error) {
+            liveImageryPhase = "error";
+          } else if (liveImagery.ready_count > 0) {
+            liveImageryPhase = "ready";
+          } else {
+            liveImageryPhase = "idle";
+          }
+
+          if (videoBusy) {
+            videoStatusLabel.textContent = videoBusyLabel(videoPhase) || "Generating…";
+            videoStatusDetail.textContent = video.message || videoInfo.detail;
+          } else if (videoPhase === "error") {
+            videoStatusLabel.textContent = "Video error";
+            videoStatusDetail.textContent = video.message || "Video generation failed";
+          } else if (videoReady) {
+            videoStatusLabel.textContent = "Ready";
+            videoStatusDetail.textContent = video.message || videoInfo.detail;
+          } else if (liveImageryPhase === "generating") {
+            videoStatusLabel.textContent = "Generating visual…";
+            videoStatusDetail.textContent = `Creating ${liveImagery.image_provider || "AI"} panel visuals for slides`;
+          } else if (liveImageryPhase === "ready" && liveImagery.ready_count > 0) {
+            videoStatusLabel.textContent = video.multimedia_enabled !== false && video.renderer_available !== false ? "Video ready to generate" : "Backgrounds ready";
+            videoStatusDetail.textContent = `${liveImagery.ready_count} slide background${liveImagery.ready_count === 1 ? "" : "s"} applied`;
+          } else if (liveImageryPhase === "unavailable") {
+            videoStatusLabel.textContent = "Backgrounds unavailable";
+            videoStatusDetail.textContent = "Configure POLLINATIONS_API_KEY, CF_WORKER_URL, or GEMINI_API_KEY for live slide backgrounds";
+          } else if (liveImageryPhase === "error") {
+            videoStatusLabel.textContent = "Background error";
+            videoStatusDetail.textContent = liveImagery.last_error || "Background generation failed";
+          } else {
+            videoStatusLabel.textContent = videoBusyLabel(videoPhase) || videoInfo.title;
+            videoStatusDetail.textContent = (video.multimedia_enabled !== false && video.renderer_available === false)
+              ? "Configure FFmpeg or a Hugging Face Space to render MP4 video"
+              : (video.message || videoInfo.detail);
+          }
+          outputVideo.dataset.status = videoReady ? "ready" : videoBusy ? "generating" : videoPhase === "error" ? "error" : videoPhase === "unavailable" ? "error" : "idle";
+          videoSpinner.classList.toggle("hidden", !videoBusy);
+          videoGenerateBtn.style.display = pptReady && !videoReady && !videoBusy && video.multimedia_enabled !== false && video.renderer_available !== false ? "inline" : "none";
+          videoGenerateBtn.disabled = videoBusy;
+          videoGenerateBtn.textContent = videoBusy ? "Generating…" : "Generate";
+          if (videoReady) videoDownloadLink.href = `/presentation/video/download?session_id=${encodeURIComponent(sessionId)}`;
+          const outputsSignature = `${outputPptx.dataset.status}:${outputVideo.dataset.status}:${videoBusy}:${pptReady}:${videoReady}`;
+          if (outputsSignature !== lastOutputsSignature) {
+            lastOutputsSignature = outputsSignature;
+            if (window.lucide) window.lucide.createIcons({ root: document.querySelector("#outputs-panel") });
+          }
+          scheduleGenerationPoll();
+          refreshUI();
+        } finally {
+          isPollInFlight = false;
         }
-
-        if (liveImageryPhase === "generating") {
-          videoStatusLabel.textContent = "Generating visual…";
-          videoStatusDetail.textContent = `Creating ${liveImagery.image_provider || "AI"} panel visuals for slides`;
-        } else if (liveImageryPhase === "ready" && liveImagery.ready_count > 0) {
-          videoStatusLabel.textContent = video.status === "ready" ? "Ready" : videoBusyLabel(videoPhase) || "Backgrounds ready";
-          videoStatusDetail.textContent = `${liveImagery.ready_count} slide background${liveImagery.ready_count === 1 ? "" : "s"} applied`;
-        } else if (liveImageryPhase === "unavailable") {
-          videoStatusLabel.textContent = "Backgrounds unavailable";
-          videoStatusDetail.textContent = "Configure CF_WORKER_URL or GEMINI_API_KEY for live slide backgrounds";
-        } else if (liveImageryPhase === "error") {
-          videoStatusLabel.textContent = "Background error";
-          videoStatusDetail.textContent = liveImagery.last_error || "Background generation failed";
-        } else {
-          videoStatusLabel.textContent = video.status === "ready" ? "Ready" : videoBusyLabel(videoPhase) || videoInfo.title;
-          videoStatusDetail.textContent = video.message || videoInfo.detail;
-        }
-        const videoReady = video.status === "ready" && video.artifact_path;
-        const videoBusy = ["planning", "generating_media", "synthesizing_audio", "composing", "rendering"].includes(videoPhase);
-        outputVideo.dataset.status = videoReady ? "ready" : videoBusy ? "generating" : videoPhase === "error" ? "error" : videoPhase === "unavailable" ? "error" : "idle";
-        videoSpinner.classList.toggle("hidden", !videoBusy);
-        videoGenerateBtn.style.display = pptReady && !videoReady && !videoBusy && video.multimedia_enabled !== false && video.gemini_configured !== false ? "inline" : "none";
-        videoGenerateBtn.disabled = videoBusy;
-        videoGenerateBtn.textContent = videoBusy ? "Generating…" : "Generate";
-        if (videoReady) videoDownloadLink.href = `/presentation/video/download?session_id=${encodeURIComponent(sessionId)}`;
-        if (window.lucide) window.lucide.createIcons({ root: document.querySelector("#outputs-panel") });
-        scheduleGenerationPoll();
-        refreshUI();
       }
 
       function videoBusyLabel(phase) {

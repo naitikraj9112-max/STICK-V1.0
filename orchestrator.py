@@ -61,7 +61,10 @@ class PresentationOrchestrator:
         self.live_imagery = live_imagery_manager or LiveImageryManager(session_id=self.session_id)
         self.live_imagery.set_on_image_ready(self._on_live_image_ready)
         self.presentation_generator.scene_image_resolver = self._scene_image_map_for_export
-        self.memory_manager.clear_session()
+        if session_id is not None:
+            self.memory_manager.clear_session()
+            if type(self.memory_manager.repository).__name__ == "PostgresMemoryRepository":
+                Thread(target=self._warm_memory, daemon=True).start()
         self.last_transcript = ""
         self._transcript_buffer = ""
         self._lock = RLock()
@@ -73,7 +76,13 @@ class PresentationOrchestrator:
             return self._receive_transcript(latest_transcript, event_id, is_final)
 
     def finalize_session(self) -> None:
-        """Clear session-scoped working memory without touching durable preferences."""
+        """Cancel background export timers and clear session working memory."""
+        try:
+            cancel_pending = getattr(self.presentation_generator, "cancel_pending", None)
+            if callable(cancel_pending):
+                cancel_pending()
+        except Exception:
+            LOGGER.warning("[%s] presentation generator cleanup failed", self.session_id)
         try:
             self.memory_manager.clear_session()
         except Exception:
@@ -172,7 +181,7 @@ class PresentationOrchestrator:
         if slide_instruction and not decision.should_plan:
             decision.should_plan = True
             decision.approved_content = candidate_text
-        if not decision.should_plan:
+        if not decision.should_plan and decision.update_type != "repetition":
             if deck_is_empty(self.presentation_state) and word_count >= 3:
                 decision.should_plan = True
                 decision.approved_content = candidate_text
@@ -272,7 +281,7 @@ class PresentationOrchestrator:
             state_snapshot = deepcopy(self.presentation_state)
             self.last_transcript = candidate_text
             self._schedule_async_generation(scene_update["action"], state_snapshot, correlation_id)
-            self._record_memory(scene_update, decision)
+            Thread(target=self._record_memory, args=(scene_update, decision), daemon=True).start()
             result["generation"] = self.presentation_generator.status()
         result.update(accounting)
         return result
@@ -346,6 +355,16 @@ class PresentationOrchestrator:
         if "correlation_id" in parameters:
             return self.critic.review(scene_update, context, correlation_id=correlation_id)
         return self.critic.review(scene_update, context)
+
+    def _warm_memory(self) -> None:
+        try:
+            self.memory_manager.get_preferences()
+            self.memory_manager._safe_records(
+                self.memory_manager.scope.user_id,
+                self.memory_manager.scope.presentation_id,
+            )
+        except Exception:
+            pass
 
     def _retrieve_memory(self, approved_content: str, correlation_id: str) -> list[dict]:
         try:

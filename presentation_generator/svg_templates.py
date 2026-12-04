@@ -11,14 +11,43 @@ from presentation_generator.export_scene import STAGE_SECTION_LABEL
 
 CANVAS = "0 0 1280 720"
 FONT = "Arial, Helvetica, sans-serif"
-BG = "#0B1020"
-BG_GRADIENT = "#121828"
-MUTED = "#B8C4E0"
 SUBTLE = "#6B7280"
+
+THEMES = {
+    "light": {
+        "bg": "#FAFAFA",
+        "title": "#111827",
+        "subtitle": "#4B5563",
+        "card_bg": "#FFFFFF",
+        "card_border": "#E5E7EB",
+        "muted": "#6B7280",
+        "placeholder_bg": "#EEF2F7",
+        "placeholder_border": "#D1D5DB",
+    },
+    "dark": {
+        "bg": "#0B1020",
+        "title": "#FFFFFF",
+        "subtitle": "#B8C4E0",
+        "card_bg": "#141C33",
+        "card_border": "#243052",
+        "muted": "#94A3B8",
+        "placeholder_bg": "#141C33",
+        "placeholder_border": "#243052",
+    },
+}
 
 
 def accent_hex(token: str) -> str:
     return ACCENT_COLORS.get(token or DEFAULT_ACCENT, ACCENT_COLORS[DEFAULT_ACCENT])
+
+
+def _theme_palette(scene: dict, content: dict) -> dict[str, str]:
+    raw_theme = scene.get("theme") or content.get("theme") or "light"
+    if isinstance(raw_theme, dict):
+        mode = str(raw_theme.get("mode") or raw_theme.get("name") or "light").lower()
+    else:
+        mode = str(raw_theme).lower()
+    return THEMES["dark"] if mode == "dark" else THEMES["light"]
 
 
 def _esc(text: str) -> str:
@@ -28,6 +57,71 @@ def _esc(text: str) -> str:
 def _words(text: str, limit: int) -> str:
     parts = re.split(r"\s+", str(text or "").strip())
     return " ".join(parts[:limit])
+
+
+def _wrap_lines(text: str, max_chars: int, max_lines: int) -> list[str]:
+    """Wrap text onto bounded lines without splitting ASCII words unnecessarily."""
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not cleaned:
+        return []
+    words = cleaned.split(" ")
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        while len(word) > max_chars:
+            if current:
+                lines.append(current)
+                current = ""
+                if len(lines) >= max_lines:
+                    break
+            lines.append(word[:max_chars])
+            word = word[max_chars:]
+            if len(lines) >= max_lines:
+                break
+        if len(lines) >= max_lines:
+            break
+        if not word:
+            continue
+        candidate = f"{current} {word}".strip() if current else word
+        if len(candidate) <= max_chars:
+            current = candidate
+        else:
+            lines.append(current)
+            current = word
+            if len(lines) >= max_lines:
+                break
+    if current and len(lines) < max_lines:
+        lines.append(current)
+    lines = lines[:max_lines]
+    if len(lines) == max_lines and len(" ".join(lines)) < len(cleaned):
+        last = lines[-1]
+        if len(last) >= max_chars - 1:
+            last = last[: max(1, max_chars - 1)].rstrip()
+        if not last.endswith("…"):
+            lines[-1] = f"{last}…"
+    return lines
+
+
+def _svg_text_lines(
+    x: int,
+    y: int,
+    lines: list[str],
+    line_height: int,
+    font_size: int,
+    fill: str,
+    font_weight: str = "400",
+    text_anchor: str = "start",
+    font_style: str = "",
+) -> str:
+    """Emit independent <text> lines compatible with both browsers and DrawingML export."""
+    style_attr = f' font-style="{font_style}"' if font_style else ""
+    anchor_attr = f' text-anchor="{text_anchor}"' if text_anchor != "start" else ""
+    weight_attr = f' font-weight="{font_weight}"' if font_weight != "400" else ""
+    return "".join(
+        f'<text x="{x}" y="{y + idx * line_height}"{anchor_attr} font-family="{FONT}" '
+        f'font-size="{font_size}"{weight_attr}{style_attr} fill="{fill}">{_esc(line)}</text>'
+        for idx, line in enumerate(lines)
+    )
 
 
 def _fit_title_size(text: str, max_width: int = 560, max_size: int = 58, min_size: int = 24) -> int:
@@ -62,265 +156,92 @@ def _chrome(content: dict, scene: dict, accent: str) -> tuple[str, str]:
     return top, footer
 
 
-def _header_block(content: dict, accent: str, y_title: int = 148) -> str:
-    eyebrow = _esc(content.get("eyebrow") or "")
-    title = _esc(_words(content.get("title", "Untitled"), 8))
-    subtitle = _esc(_words(content.get("subtitle", ""), 22))
-    color = accent_hex(content.get("accent", accent))
-    icon = _esc(str(content.get("icon") or "sparkles")[:2].upper())
-    eyebrow_svg = (
-        f'<text x="96" y="88" font-family="{FONT}" font-size="16" font-weight="600" fill="{color}" letter-spacing="2">{eyebrow.upper()}</text>'
-        if eyebrow else ""
-    )
-    subtitle_svg = (
-        f'<g id="subtitle" data-pptx-bounds="96 {y_title + 32} 900 72"><text x="96" y="{y_title + 56}" font-family="{FONT}" font-size="24" fill="{MUTED}">{subtitle}</text></g>'
-        if subtitle else ""
-    )
-    return f'''{eyebrow_svg}
-<circle cx="1120" cy="96" r="34" fill="{color}" opacity="0.16"/>
-<text x="1120" y="104" text-anchor="middle" font-family="{FONT}" font-size="15" font-weight="700" fill="{color}">{icon}</text>
-<g id="title" data-pptx-bounds="96 {y_title - 48} 900 96"><text x="96" y="{y_title}" font-family="{FONT}" font-size="52" font-weight="700" fill="#FFFFFF">{title}</text></g>
-{subtitle_svg}'''
-
-
-def _cards_block(content: dict, accent: str, ordered: bool = False) -> str:
-    color = accent_hex(content.get("accent", accent))
-    items = content.get("card_items") or [{"title": c, "body": "", "icon": "•"} for c in content.get("cards", [])]
-    parts = []
-    for index, card in enumerate(items[:4]):
-        col = index % 2
-        row = index // 2
-        x = 96 + col * 560
-        y = 292 + row * 176
-        title = _esc(_words(card.get("title", f"Point {index + 1}"), 5))
-        body = _esc(_words(card.get("body", ""), 16))
-        marker = str(index + 1) if ordered else "•"
-        parts.append(
-            f'<g id="card-{index + 1}" data-pptx-bounds="{x} {y} 520 156">'
-            f'<rect x="{x}" y="{y}" width="520" height="156" rx="14" fill="#141C33" stroke="{color}" stroke-width="2"/>'
-            f'<rect x="{x + 20}" y="{y + 18}" width="28" height="28" rx="8" fill="{color}" opacity="0.18"/>'
-            f'<text x="{x + 34}" y="{y + 38}" text-anchor="middle" font-family="{FONT}" font-size="14" font-weight="700" fill="{color}">{marker}</text>'
-            f'<text x="{x + 58}" y="{y + 38}" font-family="{FONT}" font-size="20" font-weight="700" fill="#FFFFFF">{title}</text>'
-            f'<text x="{x + 24}" y="{y + 72}" font-family="{FONT}" font-size="18" fill="{MUTED}">{body}</text>'
-            f'</g>'
-        )
-    return "".join(parts)
-
-
-def _pipeline_block(content: dict, accent: str) -> str:
-    color = accent_hex(content.get("accent", accent))
-    items = content.get("card_items") or [{"title": c, "body": "", "icon": "arrow-right"} for c in content.get("cards", [])]
-    parts = []
-    for index, card in enumerate(items[:5]):
-        y = 300 + index * 68
-        title = _esc(_words(card.get("title", f"Step {index + 1}"), 6))
-        body = _esc(_words(card.get("body", ""), 14))
-        parts.append(
-            f'<g id="step-{index + 1}" data-pptx-bounds="96 {y - 8} 1088 56">'
-            f'<circle cx="118" cy="{y + 20}" r="18" fill="{color}"/>'
-            f'<text x="118" y="{y + 26}" text-anchor="middle" font-family="{FONT}" font-size="14" font-weight="700" fill="#0B1020">{index + 1}</text>'
-            f'<text x="156" y="{y + 18}" font-family="{FONT}" font-size="22" font-weight="700" fill="#FFFFFF">{title}</text>'
-            f'<text x="156" y="{y + 44}" font-family="{FONT}" font-size="18" fill="{MUTED}">{body}</text>'
-            f'</g>'
-        )
-        if index < min(len(items), 5) - 1:
-            parts.append(f'<line x1="118" y1="{y + 38}" x2="118" y2="{y + 58}" stroke="{color}" stroke-width="2" opacity="0.45"/>')
-    return "".join(parts)
-
-
-def _metric_block(content: dict, accent: str) -> str:
-    color = accent_hex(content.get("accent", accent))
-    metrics = content.get("metrics") or [{"value": "—", "label": "KEY METRIC"}]
-    parts = []
-    count = min(len(metrics), 3)
-    span = 1088 // max(count, 1)
-    for index, metric in enumerate(metrics[:3]):
-        cx = 96 + span * index + span // 2
-        value = _esc(str(metric.get("value", "—")))
-        label = _esc(_words(metric.get("label", "METRIC"), 4).upper())
-        parts.append(
-            f'<g id="metric-{index + 1}" data-pptx-bounds="{cx - 120} 300 240 220">'
-            f'<circle cx="{cx}" cy="390" r="72" fill="none" stroke="{color}" stroke-width="10" opacity="0.95"/>'
-            f'<text x="{cx}" y="402" text-anchor="middle" font-family="{FONT}" font-size="42" font-weight="700" fill="#FFFFFF">{value}</text>'
-            f'<text x="{cx}" y="490" text-anchor="middle" font-family="{FONT}" font-size="16" font-weight="600" letter-spacing="1" fill="{MUTED}">{label}</text>'
-            f'</g>'
-        )
-    return "".join(parts)
-
-
-def _quote_block(content: dict, accent: str) -> str:
-    color = accent_hex(content.get("accent", accent))
-    quote = _esc(_words(content.get("title") or content.get("primary_idea") or "", 20))
-    attribution = _esc(_words(content.get("subtitle") or "", 10))
-    return (
-        f'<g id="quote" data-pptx-bounds="120 250 1040 220">'
-        f'<rect x="120" y="250" width="8" height="180" fill="{color}"/>'
-        f'<text x="160" y="330" font-family="{FONT}" font-size="40" font-weight="700" font-style="italic" fill="#FFFFFF">{quote}</text>'
-        f'<text x="160" y="390" font-family="{FONT}" font-size="22" fill="{MUTED}">— {attribution}</text>'
-        f'</g>'
-    )
-
-
-def _editorial_header(content: dict, accent: str, kind: str) -> str:
-    """Left-column header for all editorial slide kinds."""
-    eyebrow = _esc(content.get("eyebrow") or "")
-    title = _esc(_words(content.get("title", "Untitled"), 8))
-    subtitle = _esc(_words(content.get("subtitle", ""), 22))
-    color = accent_hex(content.get("accent", accent))
-    title_size = 58 if kind == "hero" else 38
-    title_y = 240 if kind == "hero" else 168
-    eyebrow_svg = (
-        f'<text x="96" y="108" font-family="{FONT}" font-size="14" font-weight="600" fill="{color}" letter-spacing="2">{eyebrow.upper()}</text>'
-        if eyebrow else ""
-    )
-    subtitle_y = 360 if kind == "hero" else 206
-    subtitle_svg = (
-        f'<text x="96" y="{subtitle_y}" font-family="{FONT}" font-size="22" fill="#4B5563">{subtitle}</text>'
-        if subtitle else ""
-    )
-    return f'''{eyebrow_svg}
-<g id="title" data-pptx-bounds="96 {title_y - 72} 580 120"><text x="96" y="{title_y}" font-family="{FONT}" font-size="{title_size}" font-weight="700" fill="#111827">{title}</text></g>
-{subtitle_svg}'''
-
-
-def _cards_block_editorial(content: dict, accent: str) -> str:
-    color = accent_hex(content.get("accent", accent))
-    items = content.get("card_items") or [{"title": c, "body": "", "icon": "•"} for c in content.get("cards", [])]
-    parts = []
-    for index, card in enumerate(items[:4]):
-        col = index % 2
-        row = index // 2
-        x = 96 + col * 292
-        y = 236 + row * 118
-        title = _esc(_words(card.get("title", f"Point {index + 1}"), 5))
-        body = _esc(_words(card.get("body", ""), 12))
-        parts.append(
-            f'<g id="card-{index + 1}" data-pptx-bounds="{x} {y} 276 104">'
-            f'<rect x="{x}" y="{y}" width="276" height="104" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>'
-            f'<rect x="{x}" y="{y}" width="276" height="4" rx="2" fill="{color}"/>'
-            f'<text x="{x + 14}" y="{y + 30}" font-family="{FONT}" font-size="16" font-weight="700" fill="#111827">{title}</text>'
-            f'<text x="{x + 14}" y="{y + 54}" font-family="{FONT}" font-size="14" fill="#6B7280">{body}</text>'
-            f'</g>'
-        )
-    return "".join(parts)
-
-
-def _pipeline_block_editorial(content: dict, accent: str) -> str:
-    color = accent_hex(content.get("accent", accent))
-    items = content.get("card_items") or [{"title": c, "body": "", "icon": "arrow-right"} for c in content.get("cards", [])]
-    parts = []
-    for index, card in enumerate(items[:5]):
-        y = 236 + index * 56
-        title = _esc(_words(card.get("title", f"Step {index + 1}"), 6))
-        body = _esc(_words(card.get("body", ""), 14))
-        parts.append(
-            f'<g id="step-{index + 1}" data-pptx-bounds="96 {y - 4} 580 48">'
-            f'<circle cx="112" cy="{y + 16}" r="14" fill="{color}"/>'
-            f'<text x="112" y="{y + 21}" text-anchor="middle" font-family="{FONT}" font-size="12" font-weight="700" fill="#FFFFFF">{index + 1}</text>'
-            f'<text x="136" y="{y + 14}" font-family="{FONT}" font-size="17" font-weight="700" fill="#111827">{title}</text>'
-            f'<text x="136" y="{y + 34}" font-family="{FONT}" font-size="14" fill="#6B7280">{body}</text>'
-            f'</g>'
-        )
-    return "".join(parts)
-
-
-def _metric_block_editorial(content: dict, accent: str) -> str:
-    color = accent_hex(content.get("accent", accent))
-    metrics = content.get("metrics") or [{"value": "—", "label": "KEY METRIC"}]
-    parts = []
-    for index, metric in enumerate(metrics[:3]):
-        y = 250 + index * 110
-        value = _esc(str(metric.get("value", "—")))
-        label = _esc(_words(metric.get("label", "METRIC"), 4).upper())
-        parts.append(
-            f'<g id="metric-{index + 1}" data-pptx-bounds="96 {y} 320 90">'
-            f'<text x="96" y="{y + 36}" font-family="{FONT}" font-size="40" font-weight="700" fill="{color}">{value}</text>'
-            f'<text x="96" y="{y + 62}" font-family="{FONT}" font-size="14" font-weight="600" letter-spacing="1" fill="#6B7280">{label}</text>'
-            f'</g>'
-        )
-    return "".join(parts)
-
-
-def _quote_block_editorial(content: dict, accent: str) -> str:
-    color = accent_hex(content.get("accent", accent))
-    quote = _esc(_words(content.get("title") or content.get("primary_idea") or "", 16))
-    attribution = _esc(_words(content.get("subtitle") or "", 10))
-    return (
-        f'<g id="quote" data-pptx-bounds="96 250 580 200">'
-        f'<rect x="96" y="250" width="6" height="160" fill="{color}"/>'
-        f'<text x="118" y="310" font-family="{FONT}" font-size="30" font-weight="700" font-style="italic" fill="#111827">{quote}</text>'
-        f'<text x="118" y="360" font-family="{FONT}" font-size="18" fill="#6B7280">— {attribution}</text>'
-        f'</g>'
-    )
-
-
-def _hero_header_left(content: dict, accent: str) -> str:
+def _hero_header_left(content: dict, accent: str, palette: dict[str, str]) -> str:
     """ZeroPrep-style hero copy column — title and subtitle on the left."""
     eyebrow = _esc(content.get("eyebrow") or "")
     raw_title = _words(content.get("title", "Untitled"), 8)
-    title = _esc(raw_title)
-    subtitle = _esc(_words(content.get("subtitle", ""), 22))
+    raw_subtitle = _words(content.get("subtitle", ""), 22)
     color = accent_hex(content.get("accent", accent))
     title_size = _fit_title_size(raw_title, max_width=560)
+    max_title_chars = max(14, int(560 / max(title_size * 0.56, 1)))
+    title_lines = _wrap_lines(raw_title, max_title_chars, 2) or ["Untitled"]
+    title_y = 212 if len(title_lines) > 1 else 240
+    title_line_h = int(title_size * 1.15)
+    title_svg = _svg_text_lines(
+        96, title_y, title_lines, title_line_h, title_size, palette["title"], font_weight="700"
+    )
     eyebrow_svg = (
         f'<text x="96" y="120" font-family="{FONT}" font-size="16" font-weight="600" fill="{color}" letter-spacing="2">{eyebrow.upper()}</text>'
         if eyebrow else ""
     )
+    subtitle_lines = _wrap_lines(raw_subtitle, 40, 3)
+    subtitle_y = max(352, title_y + len(title_lines) * title_line_h + 24)
     subtitle_svg = (
-        f'<text x="96" y="360" font-family="{FONT}" font-size="26" fill="#4B5563">{subtitle}</text>'
-        if subtitle else ""
+        f'<g id="subtitle" data-pptx-bounds="96 {subtitle_y - 26} 560 {len(subtitle_lines) * 34}">'
+        + _svg_text_lines(96, subtitle_y, subtitle_lines, 32, 24, palette["subtitle"])
+        + "</g>"
+        if subtitle_lines else ""
     )
     return f'''{eyebrow_svg}
-<g id="title" data-pptx-bounds="96 160 560 180"><text x="96" y="240" font-family="{FONT}" font-size="{title_size}" font-weight="700" fill="#111827">{title}</text></g>
+<g id="title" data-pptx-bounds="96 160 560 180">{title_svg}</g>
 {subtitle_svg}'''
 
 
-def _header_compact(content: dict, accent: str, max_width: int = 1088) -> str:
+def _header_compact(content: dict, accent: str, palette: dict[str, str], max_width: int = 1088) -> str:
     eyebrow = _esc(content.get("eyebrow") or "")
     raw_title = _words(content.get("title", "Untitled"), 10)
-    title = _esc(raw_title)
-    subtitle = _esc(_words(content.get("subtitle", ""), 24))
+    raw_subtitle = _words(content.get("subtitle", ""), 24)
     color = accent_hex(content.get("accent", accent))
     title_size = _fit_title_size(raw_title, max_width=max_width - 96, max_size=40, min_size=22)
+    title = _esc(raw_title)
     eyebrow_svg = (
         f'<text x="96" y="108" font-family="{FONT}" font-size="14" font-weight="600" fill="{color}" letter-spacing="2">{eyebrow.upper()}</text>'
         if eyebrow else ""
     )
+    max_sub_chars = 78 if max_width >= 1000 else 56
+    subtitle_lines = _wrap_lines(raw_subtitle, max_sub_chars, 2)
     subtitle_svg = (
-        f'<text x="96" y="196" font-family="{FONT}" font-size="22" fill="#4B5563">{subtitle}</text>'
-        if subtitle else ""
+        f'<g id="subtitle" data-pptx-bounds="96 174 {max_width} 60">'
+        + _svg_text_lines(96, 194, subtitle_lines, 24, 20, palette["subtitle"])
+        + "</g>"
+        if subtitle_lines else ""
     )
     return f'''{eyebrow_svg}
-<g id="title" data-pptx-bounds="96 120 {max_width} 80"><text x="96" y="168" font-family="{FONT}" font-size="{title_size}" font-weight="700" fill="#111827">{title}</text></g>
+<g id="title" data-pptx-bounds="96 120 {max_width} 64"><text x="96" y="164" font-family="{FONT}" font-size="{title_size}" font-weight="700" fill="{palette["title"]}">{title}</text></g>
 {subtitle_svg}'''
 
 
-def _cards_block_full_width(content: dict, accent: str) -> str:
+def _cards_block_full_width(content: dict, accent: str, palette: dict[str, str]) -> str:
     color = accent_hex(content.get("accent", accent))
     items = content.get("card_items") or [{"title": c, "body": "", "icon": "•"} for c in content.get("cards", [])]
     parts = []
     cols = 2 if len(items) <= 4 else 3
     card_w = 520 if cols == 2 else 340
     gap_x = 560 if cols == 2 else 368
+    max_title_chars = 36 if cols == 2 else 22
+    max_body_chars = 52 if cols == 2 else 33
     for index, card in enumerate(items[:6]):
         col = index % cols
         row = index // cols
         x = 96 + col * gap_x
-        y = 240 + row * 168
-        title = _esc(_words(card.get("title", f"Point {index + 1}"), 5))
-        body = _esc(_words(card.get("body", ""), 14))
+        y = 248 + row * 172
+        title_text = _words(card.get("title", f"Point {index + 1}"), 5)
+        body_text = _words(card.get("body", ""), 14)
+        title_lines = _wrap_lines(title_text, max_title_chars, 1) or [f"Point {index + 1}"]
+        body_lines = _wrap_lines(body_text, max_body_chars, 3)
+        title_svg = _svg_text_lines(x + 18, y + 36, title_lines, 22, 18, palette["title"], font_weight="700")
+        body_svg = _svg_text_lines(x + 18, y + 66, body_lines, 21, 15, palette["muted"])
         parts.append(
-            f'<g id="card-{index + 1}" data-pptx-bounds="{x} {y} {card_w} 148">'
-            f'<rect x="{x}" y="{y}" width="{card_w}" height="148" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>'
+            f'<g id="card-{index + 1}" data-pptx-bounds="{x} {y} {card_w} 152">'
+            f'<rect x="{x}" y="{y}" width="{card_w}" height="152" rx="14" fill="{palette["card_bg"]}" stroke="{palette["card_border"]}" stroke-width="1.5"/>'
             f'<rect x="{x}" y="{y}" width="{card_w}" height="5" rx="2" fill="{color}"/>'
-            f'<text x="{x + 18}" y="{y + 36}" font-family="{FONT}" font-size="18" font-weight="700" fill="#111827">{title}</text>'
-            f'<text x="{x + 18}" y="{y + 64}" font-family="{FONT}" font-size="15" fill="#6B7280">{body}</text>'
+            f'{title_svg}{body_svg}'
             f'</g>'
         )
     return "".join(parts)
 
 
-def _cards_block_with_small_visual(content: dict, accent: str) -> str:
+def _cards_block_with_small_visual(content: dict, accent: str, palette: dict[str, str]) -> str:
     color = accent_hex(content.get("accent", accent))
     items = content.get("card_items") or [{"title": c, "body": "", "icon": "•"} for c in content.get("cards", [])]
     parts = []
@@ -328,40 +249,43 @@ def _cards_block_with_small_visual(content: dict, accent: str) -> str:
         col = index % 2
         row = index // 2
         x = 96 + col * 400
-        y = 240 + row * 148
-        title = _esc(_words(card.get("title", f"Point {index + 1}"), 5))
-        body = _esc(_words(card.get("body", ""), 12))
+        y = 248 + row * 156
+        title_text = _words(card.get("title", f"Point {index + 1}"), 5)
+        body_text = _words(card.get("body", ""), 12)
+        title_lines = _wrap_lines(title_text, 28, 1) or [f"Point {index + 1}"]
+        body_lines = _wrap_lines(body_text, 38, 3)
+        title_svg = _svg_text_lines(x + 14, y + 32, title_lines, 20, 17, palette["title"], font_weight="700")
+        body_svg = _svg_text_lines(x + 14, y + 58, body_lines, 20, 14, palette["muted"])
         parts.append(
-            f'<g id="card-{index + 1}" data-pptx-bounds="{x} {y} 380 132">'
-            f'<rect x="{x}" y="{y}" width="380" height="132" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>'
+            f'<g id="card-{index + 1}" data-pptx-bounds="{x} {y} 380 138">'
+            f'<rect x="{x}" y="{y}" width="380" height="138" rx="12" fill="{palette["card_bg"]}" stroke="{palette["card_border"]}" stroke-width="1.5"/>'
             f'<rect x="{x}" y="{y}" width="380" height="4" rx="2" fill="{color}"/>'
-            f'<text x="{x + 14}" y="{y + 32}" font-family="{FONT}" font-size="17" font-weight="700" fill="#111827">{title}</text>'
-            f'<text x="{x + 14}" y="{y + 56}" font-family="{FONT}" font-size="14" fill="#6B7280">{body}</text>'
+            f'{title_svg}{body_svg}'
             f'</g>'
         )
     return "".join(parts)
 
 
-def _architecture_diagram_block(content: dict, accent: str) -> str:
+def _architecture_diagram_block(content: dict, accent: str, palette: dict[str, str]) -> str:
     color = accent_hex(content.get("accent", accent))
     items = content.get("card_items") or []
     labels = [item.get("title", "") for item in items[:6] if item.get("title")]
     if not labels:
         labels = ["Browser", "Realtime", "Orchestrator", "State Manager", "PPT Generator", "PPTX"]
     parts = []
-    y = 230
+    y = 244
     for index, label in enumerate(labels):
-        text = _esc(_words(label, 4))
-        box_y = y + index * 68
+        text = _esc(_words(label, 5))
+        box_y = y + index * 66
         parts.append(
-            f'<g id="arch-node-{index + 1}" data-pptx-bounds="320 {box_y - 8} 640 52">'
-            f'<rect x="320" y="{box_y}" width="640" height="48" rx="12" fill="#FFFFFF" stroke="{color}" stroke-width="2"/>'
-            f'<text x="640" y="{box_y + 30}" text-anchor="middle" font-family="{FONT}" font-size="20" font-weight="700" fill="#111827">{text}</text>'
+            f'<g id="arch-node-{index + 1}" data-pptx-bounds="320 {box_y - 6} 640 50">'
+            f'<rect x="320" y="{box_y}" width="640" height="46" rx="12" fill="{palette["card_bg"]}" stroke="{color}" stroke-width="2"/>'
+            f'<text x="640" y="{box_y + 29}" text-anchor="middle" font-family="{FONT}" font-size="20" font-weight="700" fill="{palette["title"]}">{text}</text>'
             f'</g>'
         )
         if index < len(labels) - 1:
             parts.append(
-                f'<line x1="640" y1="{box_y + 48}" x2="640" y2="{box_y + 68}" stroke="{color}" stroke-width="2" marker-end="url(#arrow)"/>'
+                f'<line x1="640" y1="{box_y + 46}" x2="640" y2="{box_y + 66}" stroke="{color}" stroke-width="2" marker-end="url(#arrow)"/>'
             )
     return (
         '<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">'
@@ -370,24 +294,33 @@ def _architecture_diagram_block(content: dict, accent: str) -> str:
     )
 
 
-def _pipeline_horizontal_block(content: dict, accent: str) -> str:
+def _pipeline_horizontal_block(content: dict, accent: str, palette: dict[str, str]) -> str:
     color = accent_hex(content.get("accent", accent))
     items = content.get("card_items") or [{"title": c, "body": "", "icon": "arrow-right"} for c in content.get("cards", [])]
     if not items:
         items = [{"title": "Input"}, {"title": "Plan"}, {"title": "Build"}, {"title": "Export"}]
     count = min(len(items), 5)
     span = 960 // max(count, 1)
-    parts = ['<defs><marker id="pipe-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">'
-             f'<path d="M0,0 L6,3 L0,6 Z" fill="{color}"/></marker></defs>']
-    y = 360
+    parts = [
+        '<defs><marker id="pipe-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">'
+        f'<path d="M0,0 L6,3 L0,6 Z" fill="{color}"/></marker></defs>'
+    ]
+    y = 356
     for index, card in enumerate(items[:count]):
         cx = 160 + span * index
-        title = _esc(_words(card.get("title", f"Step {index + 1}"), 4))
+        title_lines = _wrap_lines(_words(card.get("title", f"Step {index + 1}"), 4), 16, 2) or [f"Step {index + 1}"]
+        body_lines = _wrap_lines(_words(card.get("body", ""), 10), 18, 2)
+        title_svg = _svg_text_lines(cx, y + 58, title_lines, 20, 16, palette["title"], font_weight="700", text_anchor="middle")
+        body_y = y + 58 + len(title_lines) * 20 + 6
+        body_svg = (
+            _svg_text_lines(cx, body_y, body_lines, 18, 13, palette["muted"], text_anchor="middle")
+            if body_lines else ""
+        )
         parts.append(
-            f'<g id="pipe-{index + 1}" data-pptx-bounds="{cx - 70} {y - 20} 140 100">'
+            f'<g id="pipe-{index + 1}" data-pptx-bounds="{cx - 80} {y - 36} 160 150">'
             f'<circle cx="{cx}" cy="{y}" r="34" fill="{color}"/>'
             f'<text x="{cx}" y="{y + 6}" text-anchor="middle" font-family="{FONT}" font-size="14" font-weight="700" fill="#FFFFFF">{index + 1}</text>'
-            f'<text x="{cx}" y="{y + 56}" text-anchor="middle" font-family="{FONT}" font-size="16" font-weight="700" fill="#111827">{title}</text>'
+            f'{title_svg}{body_svg}'
             f'</g>'
         )
         if index < count - 1:
@@ -397,7 +330,7 @@ def _pipeline_horizontal_block(content: dict, accent: str) -> str:
     return "".join(parts)
 
 
-def _metrics_dashboard_block(content: dict, accent: str) -> str:
+def _metrics_dashboard_block(content: dict, accent: str, palette: dict[str, str]) -> str:
     color = accent_hex(content.get("accent", accent))
     metrics = content.get("metrics") or [{"value": "—", "label": "METRIC"}]
     parts = []
@@ -406,82 +339,88 @@ def _metrics_dashboard_block(content: dict, accent: str) -> str:
     for index, metric in enumerate(metrics[:4]):
         cx = 96 + span * index + span // 2
         value = _esc(str(metric.get("value", "—")))
-        label = _esc(_words(metric.get("label", "METRIC"), 4).upper())
+        label_lines = _wrap_lines(_words(metric.get("label", "METRIC"), 4).upper(), 16, 2) or ["METRIC"]
+        label_svg = _svg_text_lines(cx, 408, label_lines, 18, 14, palette["muted"], font_weight="600", text_anchor="middle")
         parts.append(
             f'<g id="metric-{index + 1}" data-pptx-bounds="{cx - 120} 280 240 200">'
-            f'<rect x="{cx - 110}" y="280" width="220" height="180" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1.5"/>'
-            f'<text x="{cx}" y="370" text-anchor="middle" font-family="{FONT}" font-size="48" font-weight="700" fill="{color}">{value}</text>'
-            f'<text x="{cx}" y="410" text-anchor="middle" font-family="{FONT}" font-size="14" font-weight="600" letter-spacing="1" fill="#6B7280">{label}</text>'
+            f'<rect x="{cx - 110}" y="280" width="220" height="180" rx="16" fill="{palette["card_bg"]}" stroke="{palette["card_border"]}" stroke-width="1.5"/>'
+            f'<text x="{cx}" y="368" text-anchor="middle" font-family="{FONT}" font-size="44" font-weight="700" fill="{color}">{value}</text>'
+            f'{label_svg}'
             f'</g>'
         )
     return "".join(parts)
 
 
-def _quote_typography_block(content: dict, accent: str) -> str:
+def _quote_typography_block(content: dict, accent: str, palette: dict[str, str]) -> str:
     color = accent_hex(content.get("accent", accent))
-    quote = _esc(_words(content.get("title") or content.get("primary_idea") or "", 18))
+    quote_text = _words(content.get("title") or content.get("primary_idea") or "", 20)
     attribution = _esc(_words(content.get("subtitle") or "", 10))
+    quote_lines = _wrap_lines(quote_text, 34, 3) or ["Quote"]
+    quote_y = 290 if len(quote_lines) <= 2 else 264
+    quote_svg = _svg_text_lines(
+        640, quote_y, quote_lines, 50, 38, palette["title"], font_weight="700", text_anchor="middle", font_style="italic"
+    )
+    attrib_y = quote_y + len(quote_lines) * 50 + 24
+    attrib_svg = (
+        f'<text x="640" y="{attrib_y}" text-anchor="middle" font-family="{FONT}" font-size="22" fill="{palette["muted"]}">— {attribution}</text>'
+        if attribution else ""
+    )
+    bar_y = attrib_y + 22
     return (
-        f'<g id="quote" data-pptx-bounds="180 220 920 260">'
-        f'<text x="640" y="320" text-anchor="middle" font-family="{FONT}" font-size="44" font-weight="700" font-style="italic" fill="#111827">{quote}</text>'
-        f'<text x="640" y="390" text-anchor="middle" font-family="{FONT}" font-size="22" fill="#6B7280">— {attribution}</text>'
-        f'<rect x="480" y="410" width="320" height="4" rx="2" fill="{color}" opacity="0.5"/>'
+        f'<g id="quote" data-pptx-bounds="180 220 920 280">'
+        f'{quote_svg}{attrib_svg}'
+        f'<rect x="480" y="{bar_y}" width="320" height="4" rx="2" fill="{color}" opacity="0.5"/>'
         f'</g>'
     )
 
 
-def _hero_focus_copy(content: dict, accent: str) -> str:
+def _hero_focus_copy(content: dict, accent: str, palette: dict[str, str]) -> str:
     eyebrow = _esc(content.get("eyebrow") or "")
-    title = _esc(_words(content.get("title", "Untitled"), 8))
-    subtitle = _esc(_words(content.get("subtitle", ""), 22))
+    raw_title = _words(content.get("title", "Untitled"), 8)
+    raw_subtitle = _words(content.get("subtitle", ""), 22)
     color = accent_hex(content.get("accent", accent))
+    title_size = _fit_title_size(raw_title, max_width=1020, max_size=44, min_size=26)
     eyebrow_svg = (
-        f'<text x="96" y="540" font-family="{FONT}" font-size="14" font-weight="600" fill="{color}" letter-spacing="2">{eyebrow.upper()}</text>'
+        f'<text x="96" y="536" font-family="{FONT}" font-size="14" font-weight="600" fill="{color}" letter-spacing="2">{eyebrow.upper()}</text>'
         if eyebrow else ""
     )
+    subtitle_lines = _wrap_lines(raw_subtitle, 80, 2)
     subtitle_svg = (
-        f'<text x="96" y="610" font-family="{FONT}" font-size="24" fill="#4B5563">{subtitle}</text>'
-        if subtitle else ""
+        f'<g id="subtitle" data-pptx-bounds="96 590 1088 56">'
+        + _svg_text_lines(96, 610, subtitle_lines, 24, 20, palette["subtitle"])
+        + "</g>"
+        if subtitle_lines else ""
     )
     return f'''{eyebrow_svg}
-<g id="title" data-pptx-bounds="96 560 1088 80"><text x="96" y="580" font-family="{FONT}" font-size="44" font-weight="700" fill="#111827">{title}</text></g>
+<g id="title" data-pptx-bounds="96 550 1088 60"><text x="96" y="578" font-family="{FONT}" font-size="{title_size}" font-weight="700" fill="{palette["title"]}">{_esc(raw_title)}</text></g>
 {subtitle_svg}'''
 
 
-def _visual_placeholder(bounds, accent: str) -> str:
-    from presentation_generator.visual_strategy import VisualBounds
-
-    if isinstance(bounds, VisualBounds):
-        b = bounds
-    else:
-        b = bounds
+def _visual_placeholder(bounds, accent: str, palette: dict[str, str]) -> str:
     color = accent_hex(accent)
     return (
-        f'<g id="visual-placeholder" data-pptx-bounds="{b.x} {b.y} {b.width} {b.height}">'
-        f'<rect x="{b.x}" y="{b.y}" width="{b.width}" height="{b.height}" rx="16" fill="#EEF2F7" stroke="#D1D5DB" stroke-width="2"/>'
-        f'<circle cx="{b.x + b.width // 2}" cy="{b.y + b.height // 2}" r="36" fill="{color}" opacity="0.14"/>'
+        f'<g id="visual-placeholder" data-pptx-bounds="{bounds.x} {bounds.y} {bounds.width} {bounds.height}">'
+        f'<rect x="{bounds.x}" y="{bounds.y}" width="{bounds.width}" height="{bounds.height}" rx="16" fill="{palette["placeholder_bg"]}" stroke="{palette["placeholder_border"]}" stroke-width="2"/>'
+        f'<circle cx="{bounds.x + bounds.width // 2}" cy="{bounds.y + bounds.height // 2}" r="36" fill="{color}" opacity="0.14"/>'
         f'</g>'
     )
 
 
-def _visual_image_block(image_path: Path | str, bounds, clip_id: str) -> str:
-    from presentation_generator.visual_strategy import VisualBounds
-
+def _visual_image_block(image_path: Path | str, bounds, clip_id: str, palette: dict[str, str]) -> str:
     path = Path(image_path)
     if not path.is_file():
         return ""
-    b = bounds if isinstance(bounds, VisualBounds) else bounds
     try:
         href = _image_data_uri(path)
     except OSError:
         return ""
-    fit = "xMidYMid slice" if b.fit == "cover" else "xMidYMid meet"
+    fit = "xMidYMid slice" if bounds.fit == "cover" else "xMidYMid meet"
     pad = 2
     return (
-        f'<g id="slide-visual" data-pptx-bounds="{b.x} {b.y} {b.width} {b.height}">'
-        f'<rect x="{b.x}" y="{b.y}" width="{b.width}" height="{b.height}" rx="16" fill="#EEF2F7" stroke="#D1D5DB" stroke-width="1.5"/>'
-        f'<defs><clipPath id="{clip_id}"><rect x="{b.x + pad}" y="{b.y + pad}" width="{b.width - pad * 2}" height="{b.height - pad * 2}" rx="14"/></clipPath></defs>'
-        f'<image id="gemini-slide-visual" href="{href}" x="{b.x + pad}" y="{b.y + pad}" width="{b.width - pad * 2}" height="{b.height - pad * 2}" '
+        f'<g id="slide-visual" data-pptx-bounds="{bounds.x} {bounds.y} {bounds.width} {bounds.height}">'
+        f'<rect x="{bounds.x}" y="{bounds.y}" width="{bounds.width}" height="{bounds.height}" rx="16" fill="{palette["placeholder_bg"]}" stroke="{palette["placeholder_border"]}" stroke-width="1.5"/>'
+        f'<defs><clipPath id="{clip_id}"><rect x="{bounds.x + pad}" y="{bounds.y + pad}" width="{bounds.width - pad * 2}" height="{bounds.height - pad * 2}" rx="14"/></clipPath></defs>'
+        f'<image id="gemini-slide-visual" href="{href}" x="{bounds.x + pad}" y="{bounds.y + pad}" width="{bounds.width - pad * 2}" height="{bounds.height - pad * 2}" '
         f'preserveAspectRatio="{fit}" clip-path="url(#{clip_id})" data-pptx-role="hero-image"/>'
         f'</g>'
     )
@@ -493,27 +432,11 @@ def _image_data_uri(image_path: Path) -> str:
     return f"data:{mime};base64,{encoded}"
 
 
-def _background_image_block(image_path: Path | str | None) -> str:
-    if not image_path:
-        return ""
-    path = Path(image_path)
-    if not path.is_file():
-        return ""
-    try:
-        href = _image_data_uri(path)
-    except OSError:
-        return ""
-    return (
-        f'<image id="gemini-background" href="{href}" x="0" y="0" width="1280" height="720" '
-        f'preserveAspectRatio="xMidYMid slice" data-pptx-role="background-image"/>'
-        f'<rect width="1280" height="720" fill="{BG}" opacity="0.68"/>'
-    )
-
-
 def build_scene_svg(scene: dict, background_image: Path | str | None = None) -> str:
     from presentation_generator.visual_strategy import resolve_visual_plan
 
     content = scene.get("content", {})
+    palette = _theme_palette(scene, content)
     accent = content.get("accent", DEFAULT_ACCENT)
     page_role = _page_role(scene)
     chrome_top, chrome_footer = _chrome(content, scene, accent)
@@ -522,39 +445,39 @@ def build_scene_svg(scene: dict, background_image: Path | str | None = None) -> 
 
     strategy = plan.strategy
     if strategy == "quote_typography":
-        body = _quote_typography_block(content, accent)
-        header = _header_compact(content, accent)
+        body = _quote_typography_block(content, accent, palette)
+        header = _header_compact(content, accent, palette)
     elif strategy == "architecture_diagram":
-        header = _header_compact(content, accent)
-        body = _architecture_diagram_block(content, accent)
+        header = _header_compact(content, accent, palette)
+        body = _architecture_diagram_block(content, accent, palette)
     elif strategy == "pipeline_horizontal":
-        header = _header_compact(content, accent)
-        body = _pipeline_horizontal_block(content, accent)
+        header = _header_compact(content, accent, palette)
+        body = _pipeline_horizontal_block(content, accent, palette)
     elif strategy == "metrics_dashboard":
-        header = _header_compact(content, accent)
-        body = _metrics_dashboard_block(content, accent)
+        header = _header_compact(content, accent, palette)
+        body = _metrics_dashboard_block(content, accent, palette)
     elif strategy == "cards_full_width":
-        header = _header_compact(content, accent)
-        body = _cards_block_full_width(content, accent)
+        header = _header_compact(content, accent, palette)
+        body = _cards_block_full_width(content, accent, palette)
     elif strategy == "cards_with_small_visual":
-        header = _header_compact(content, accent, max_width=780)
-        body = _cards_block_with_small_visual(content, accent)
+        header = _header_compact(content, accent, palette, max_width=780)
+        body = _cards_block_with_small_visual(content, accent, palette)
     elif strategy == "hero_visual_focus":
-        body = _hero_focus_copy(content, accent)
+        body = _hero_focus_copy(content, accent, palette)
         header = ""
     else:
-        header = _hero_header_left(content, accent)
+        header = _hero_header_left(content, accent, palette)
         body = ""
 
     visual = ""
     if plan.visual_bounds and background_image:
-        visual = _visual_image_block(background_image, plan.visual_bounds, clip_id)
+        visual = _visual_image_block(background_image, plan.visual_bounds, clip_id, palette)
     elif plan.visual_bounds and plan.needs_gemini_image:
-        visual = _visual_placeholder(plan.visual_bounds, accent)
+        visual = _visual_placeholder(plan.visual_bounds, accent, palette)
 
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="{CANVAS}" data-pptx-page-role="{page_role}" data-visual-strategy="{strategy}">
-<rect id="background" width="1280" height="720" fill="#FAFAFA" data-pptx-role="background"/>
+<rect id="background" width="1280" height="720" fill="{palette["bg"]}" data-pptx-role="background"/>
 {chrome_top}
-<g id="content" data-pptx-bounds="96 72 1088 560" font-family="{FONT}" fill="#111827">{header}{body}{visual}</g>
+<g id="content" data-pptx-bounds="96 72 1088 560" font-family="{FONT}" fill="{palette["title"]}">{header}{body}{visual}</g>
 {chrome_footer}
 </svg>'''

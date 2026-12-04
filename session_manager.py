@@ -1,6 +1,8 @@
 """Registry for presentation sessions and their orchestrators."""
 
 import logging
+import time
+from datetime import datetime, timezone
 from threading import RLock
 
 from config import DATABASE_URL
@@ -30,14 +32,49 @@ class SessionManager:
         self._sessions: dict[str, PresentationSession] = {}
         self._orchestrators: dict[str, PresentationOrchestrator] = {}
         self._lock = RLock()
+        self._cached_memory_health: tuple[float, str] | None = None
 
-    def create(self) -> PresentationSession:
+    def create(self, user_id: str | None = None) -> PresentationSession:
         with self._lock:
-            session = PresentationSession()
+            self.cleanup_stale_sessions()
+            effective_user = user_id or self.user_id
+            session = PresentationSession(user_id=effective_user)
             self._sessions[session.session_id] = session
             self._orchestrators[session.session_id] = self._build_orchestrator(session)
-            LOGGER.info("[%s] session created", session.session_id)
+            LOGGER.info("[%s] session created user=%s", session.session_id, effective_user)
             return session
+
+    def cleanup_stale_sessions(self, max_idle_seconds: float = 3600.0, max_sessions: int = 100) -> int:
+        """Evict old disconnected/completed sessions so in-memory maps stay bounded."""
+        with self._lock:
+            now = datetime.now(timezone.utc)
+            removed = 0
+            for session_id in list(self._sessions):
+                session = self._sessions[session_id]
+                if session.status in {"active", "connected"}:
+                    continue
+                age = (now - session.updated_at).total_seconds()
+                if age >= max_idle_seconds:
+                    self._evict_session(session_id)
+                    removed += 1
+
+            while len(self._sessions) >= max_sessions:
+                candidates = [
+                    sid for sid, sess in self._sessions.items()
+                    if sess.status not in {"active", "connected"}
+                ]
+                if not candidates:
+                    break
+                oldest = min(candidates, key=lambda sid: self._sessions[sid].updated_at)
+                self._evict_session(oldest)
+                removed += 1
+            return removed
+
+    def _evict_session(self, session_id: str) -> None:
+        orchestrator = self._orchestrators.pop(session_id, None)
+        if orchestrator:
+            orchestrator.finalize_session()
+        self._sessions.pop(session_id, None)
 
     def get(self, session_id: str) -> PresentationSession | None:
         return self._sessions.get(session_id)
@@ -97,19 +134,25 @@ class SessionManager:
         connected = sum(1 for session in self._sessions.values() if session.connection_status == "connected")
         return {"session_count": len(sessions), "active_sessions": active, "connected_sessions": connected, "sessions": sessions[-5:]}
 
-    def sample_memory_health(self) -> str:
+    def sample_memory_health(self, max_age_seconds: float = 30.0) -> str:
+        if self._cached_memory_health and (time.monotonic() - self._cached_memory_health[0]) < max_age_seconds:
+            return self._cached_memory_health[1]
         orchestrator = next(iter(self._orchestrators.values()), None)
         if orchestrator:
-            return orchestrator.memory_manager.health()
+            status = orchestrator.memory_manager.health()
+            self._cached_memory_health = (time.monotonic(), status)
+            return status
         if not DATABASE_URL:
             return "not_configured"
         try:
             from memory.repository import PostgresMemoryRepository
 
-            repository = PostgresMemoryRepository()
-            return "healthy" if repository.health() else "unavailable"
+            repository = PostgresMemoryRepository(initialize_schema=False)
+            status = "healthy" if repository.health() else "unavailable"
         except Exception:
-            return "unavailable"
+            status = "unavailable"
+        self._cached_memory_health = (time.monotonic(), status)
+        return status
 
     def _build_orchestrator(self, session: PresentationSession) -> PresentationOrchestrator:
         generator = PresentationGenerator(session_id=session.session_id)
@@ -117,7 +160,7 @@ class SessionManager:
         live_imagery = LiveImageryManager(session_id=session.session_id)
         return PresentationOrchestrator(
             session_id=session.session_id,
-            user_id=self.user_id,
+            user_id=session.user_id or self.user_id,
             presentation_id=self.presentation_id,
             presentation_generator=generator,
             multimedia_manager=multimedia,

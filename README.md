@@ -200,14 +200,31 @@ python speech_to_presentation.py
 | `VIDEO_ENABLED` | `false` | Enables `/presentation/video/generate` MP4 compilation |
 | `FFMPEG_PATH` | `ffmpeg` | Path to FFmpeg binary |
 
+### Authentication & Google OAuth
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `GOOGLE_CLIENT_ID` | — | Google OAuth 2.0 Web Client ID (enables **Continue with Google** on `/login`) |
+| `GOOGLE_CLIENT_SECRET` | — | Google OAuth 2.0 Client Secret (kept server-side only) |
+| `GOOGLE_REDIRECT_URI` | `http://127.0.0.1:8001/auth/google/callback` | Registered OAuth callback URL |
+| `AUTH_SESSION_SECRET` | — | Secret key used to sign CSRF state and guest cookies |
+| `AUTH_REQUIRED` | `false` | Set `true` to require Google Sign-In on all API endpoints and disable guest access |
+| `AUTH_SESSION_TTL_DAYS` | `14` | Lifetime of persistent login sessions (stored in Neon `auth_sessions`) |
+
 ---
 
 ## API
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /` | Serves the browser UI (`communication/static/index.html`) |
-| `GET /health` | Reports backend, Neon DB, DeepSeek, Sarvam WS/REST, PPT Master, and multimedia status |
+| `GET /` | Serves the browser UI (`communication/static/index.html`) or redirects new visitors to `/login` |
+| `GET /login` | Serves the sign-in page (`communication/static/login.html`) with Google OAuth & Guest option |
+| `GET /auth/google/login` | Starts the Google OAuth 2.0 PKCE + CSRF state redirect |
+| `GET /auth/google/callback` | Completes Google OAuth login, persists user/session in Neon, and sets `HttpOnly` cookie |
+| `GET /auth/me` | Returns current user profile and auth/database readiness |
+| `POST /auth/guest` | Starts a guest browser session (disabled when `AUTH_REQUIRED=true`) |
+| `POST /auth/logout` | Clears the current session in Neon and cookies |
+| `GET /health` | Reports backend, Neon DB, DeepSeek, Sarvam WS/REST, PPT Master, auth, and multimedia status |
 | `POST /session` | Creates an isolated presentation session |
 | `POST /session/connect` | Marks a session as connected |
 | `POST /session/disconnect` | Marks a session disconnected and clears session working memory |

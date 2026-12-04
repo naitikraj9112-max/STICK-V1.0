@@ -41,11 +41,7 @@ Critic feedback from a previous attempt (empty on the first attempt):
 {json.dumps(refinement_feedback or {})}
 
 Call stage_scene exactly once. Do not answer in prose or generate layouts.
-Reason from the meaning, not simple keyword matching: hero suits a product or
-section introduction; cards compare several features or ideas; pipeline shows a
-sequence; metric shows results or statistics; quote emphasizes a memorable
-statement. Select the presentation_stage as a helpful narrative hint, not a
-required fixed order.
+Reason from the meaning, not simple keyword matching: hero suits the opening title, section introduction, vision, or closing summary slide (and automatically pairs with an editorial visual); cards (2-4 items) compare features or points; pipeline shows a sequential workflow and MUST populate 3-5 concise step names in cards/card_items; metric shows results or statistics; quote emphasizes a memorable statement. Select the presentation_stage as a helpful narrative hint, not a required fixed order.
 
 CRITICAL SLIDE LIFECYCLE RULES:
 - Presentations consist of multiple sequential slides built as the speaker talks.

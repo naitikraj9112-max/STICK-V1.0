@@ -7,7 +7,7 @@ from copy import deepcopy
 from threading import RLock, Thread
 from uuid import uuid4
 
-from config import CF_WORKER_URL, GEMINI_API_KEY, MEDIA_MAX_CONCURRENCY, VIDEO_ENABLED
+from config import CF_WORKER_URL, GEMINI_API_KEY, HF_TOKEN, HF_VIDEO_SPACE, MEDIA_MAX_CONCURRENCY, POLLINATIONS_API_KEY, SARVAM_API_KEY, VIDEO_ENABLED
 from multimedia.composer import VideoComposer
 from multimedia.image_agent import ImageAgent
 from multimedia.models import MediaAsset, MediaPlan, MediaTaskResult, VideoGenerationResult
@@ -15,12 +15,15 @@ from multimedia.narration_agent import NarrationAgent
 from multimedia.planner import MultimediaPlanner
 from multimedia.providers.image_factory import configured_image_provider
 from multimedia.providers.gemini_text import GeminiTextProvider
+from multimedia.providers.huggingface_video import HuggingFaceVideoProvider
+from multimedia.providers.sarvam_text import SarvamTextProvider
 from multimedia.providers.tts_factory import configured_tts_provider
 from multimedia.timeline import TimelineBuilder
 from multimedia.tts_agent import TTSAgent
 from multimedia.video_renderer import VideoRenderer
 from multimedia.workspace import MediaWorkspace
 from presentation_generator.export_scene import enrich_scenes_for_export
+from presentation_generator.scene_images import resolve_scene_image_path
 
 LOGGER = logging.getLogger(__name__)
 
@@ -36,16 +39,19 @@ class MultimediaManager:
         text_provider=None,
         tts_provider=None,
         renderer=None,
+        hf_video_provider=None,
     ):
         self.session_id = session_id
         self.workspace = MediaWorkspace(session_id, artifact_dir)
         self.planner = MultimediaPlanner()
         self.image_agent = ImageAgent(image_provider if image_provider is not None else configured_image_provider(), self.workspace)
-        self.narration_agent = NarrationAgent(text_provider or GeminiTextProvider())
+        selected_text = text_provider or (SarvamTextProvider() if SARVAM_API_KEY else GeminiTextProvider())
+        self.narration_agent = NarrationAgent(selected_text)
         self.tts_agent = TTSAgent(tts_provider if tts_provider is not None else configured_tts_provider(), self.workspace)
         self.timeline_builder = TimelineBuilder()
         self.composer = VideoComposer(self.workspace)
         self.renderer = renderer or VideoRenderer()
+        self.hf_video_provider = hf_video_provider or HuggingFaceVideoProvider()
         self._lock = RLock()
         self._generating = False
         self._last_plan: MediaPlan | None = None
@@ -57,23 +63,43 @@ class MultimediaManager:
         self._load_state()
 
     @property
+    def sarvam_configured(self) -> bool:
+        return bool(SARVAM_API_KEY)
+
+    @property
+    def hf_configured(self) -> bool:
+        return bool(
+            HF_TOKEN
+            or HF_VIDEO_SPACE
+            or (self.hf_video_provider and self.hf_video_provider.explicitly_configured)
+        )
+
+    @property
+    def hf_video_available(self) -> bool:
+        return bool(self.hf_video_provider and self.hf_video_provider.available)
+
+    @property
     def multimedia_enabled(self) -> bool:
-        return VIDEO_ENABLED
+        return bool(VIDEO_ENABLED or self.hf_video_available)
 
     @property
     def gemini_configured(self) -> bool:
         return bool(GEMINI_API_KEY)
 
     def _capability_message(self) -> str:
-        if not VIDEO_ENABLED:
+        if not self.multimedia_enabled:
             return "Video generation is disabled."
-        if not self.gemini_configured:
-            return "Gemini narration is unavailable; fallback narration and the configured TTS provider can still be used. Slide images can still use the Cloudflare Worker."
+        if self.renderer and self.renderer.available:
+            if not self.gemini_configured and not self.sarvam_configured:
+                return "Gemini/Sarvam narration unavailable; fallback narration and the configured TTS provider can still be used. Slide images can still use the Cloudflare Worker."
+            return "Video generation ready."
+        if self.hf_video_available:
+            return f"Free cloud MP4 video ready via Hugging Face ({self.hf_video_provider.space_id})."
         return "Video generation ready."
 
     def schedule_after_state_commit(self, state_snapshot: dict, correlation_id: str = "-") -> None:
         """Non-blocking incremental media planning after presentation state commit."""
-        if not self.multimedia_enabled:
+        if not VIDEO_ENABLED:
             return
 
         def run() -> None:
@@ -101,9 +127,25 @@ class MultimediaManager:
     def status(self) -> dict:
         with self._lock:
             payload = self.last_result.model_dump()
+            local_renderer = bool(self.renderer and self.renderer.available)
+            hf_renderer = self.hf_video_available
             payload["multimedia_enabled"] = self.multimedia_enabled
             payload["gemini_configured"] = self.gemini_configured
-            payload["image_provider"] = "cloudflare" if configured_image_provider().available and CF_WORKER_URL else "gemini" if self.gemini_configured else "unavailable"
+            payload["sarvam_configured"] = self.sarvam_configured
+            payload["huggingface_configured"] = self.hf_configured
+            payload["renderer_available"] = local_renderer or hf_renderer
+            payload["video_provider"] = "ffmpeg" if local_renderer else ("huggingface" if hf_renderer else "unavailable")
+            provider = configured_image_provider()
+            payload["image_provider_configured"] = bool(provider and provider.available)
+            payload["image_provider"] = (
+                "pollinations"
+                if POLLINATIONS_API_KEY
+                else "cloudflare"
+                if CF_WORKER_URL
+                else "gemini"
+                if self.gemini_configured
+                else "unavailable"
+            )
             payload["media_assets"] = [asset.model_dump() for asset in self.media_assets]
             payload["generating"] = self._generating
             return payload
@@ -116,6 +158,7 @@ class MultimediaManager:
         self._set(VideoGenerationResult(status="planning", message="Planning multimedia…"))
         plan = self.planner.plan(self.session_id, state_snapshot)
         self._last_plan = plan
+        output_language = (state_snapshot.get("metadata") or {}).get("output_language")
 
         self._set(VideoGenerationResult(status="generating_media", message="Generating visuals and narration…"))
         task_results = asyncio.run(self._execute_media_tasks(plan, state_snapshot, correlation_id))
@@ -124,7 +167,7 @@ class MultimediaManager:
         self._save_state()
 
         self._set(VideoGenerationResult(status="synthesizing_audio", message="Synthesizing narration audio…"))
-        tts_results = asyncio.run(self._execute_tts_tasks(plan, task_results, correlation_id))
+        tts_results = asyncio.run(self._execute_tts_tasks(plan, task_results, correlation_id, language=output_language))
         assets = self._merge_assets(assets, tts_results)
         self.media_assets = assets
         self._save_state()
@@ -139,10 +182,26 @@ class MultimediaManager:
         manifest = self.composer.compose(timeline, assets, scenes)
 
         self._set(VideoGenerationResult(status="rendering", message="Rendering video…"))
-        render_result = self.renderer.render(manifest, self.workspace.video_path, correlation_id)
+        if self.renderer and self.renderer.available:
+            render_result = self.renderer.render(manifest, self.workspace.video_path, correlation_id)
+        elif self.hf_video_available and self.hf_video_provider is not None:
+            self._set(
+                VideoGenerationResult(
+                    status="rendering",
+                    message=f"Generating free video via Hugging Face ({self.hf_video_provider.space_id})…",
+                )
+            )
+            render_result = self.hf_video_provider.render(
+                manifest,
+                self.workspace.video_path,
+                correlation_id,
+                scenes=scenes,
+            )
+        else:
+            render_result = self.renderer.render(manifest, self.workspace.video_path, correlation_id)
         render_result.media_assets = assets
         render_result.timeline_path = str(self.workspace.timeline_path)
-        if render_result.status == "ready":
+        if render_result.status == "ready" and not render_result.message:
             render_result.message = f"Video ready · {len(timeline.items)} scenes"
         return self._set(render_result)
 
@@ -154,14 +213,32 @@ class MultimediaManager:
         async def run_scene(scene_plan):
             async with semaphore:
                 scene = scenes.get(scene_plan.scene_id, {"id": scene_plan.scene_id, "content": {}})
-                image_task = asyncio.create_task(
-                    asyncio.to_thread(
-                        self.image_agent.generate,
-                        scene_plan.scene_id,
-                        scene_plan.image_prompt if scene_plan.needs_image else "",
-                        correlation_id,
-                    )
+                existing_image = (
+                    resolve_scene_image_path(scene_plan.scene_id, self.session_id)
+                    if scene_plan.needs_image
+                    else None
                 )
+                if existing_image:
+                    image_task = asyncio.sleep(
+                        0,
+                        result=MediaTaskResult(
+                            task_id=str(uuid4()),
+                            scene_id=scene_plan.scene_id,
+                            task_type="image",
+                            status="success",
+                            path=str(existing_image),
+                            metadata={"cached": True},
+                        ),
+                    )
+                else:
+                    image_task = asyncio.create_task(
+                        asyncio.to_thread(
+                            self.image_agent.generate,
+                            scene_plan.scene_id,
+                            scene_plan.image_prompt if scene_plan.needs_image else "",
+                            correlation_id,
+                        )
+                    )
                 narration_task = asyncio.create_task(
                     asyncio.to_thread(self.narration_agent.generate, scene_plan, scene, correlation_id)
                 )
@@ -169,7 +246,8 @@ class MultimediaManager:
                 if narration_result.status == "success":
                     text = narration_result.metadata.get("text", "")
                     narration_path = self.workspace.narration_path(scene_plan.scene_id)
-                    narration_path.write_text(text)
+                    narration_path.parent.mkdir(parents=True, exist_ok=True)
+                    narration_path.write_text(text, encoding="utf-8")
                     narration_result.path = str(narration_path)
                 return [image_result, narration_result]
 
@@ -179,7 +257,7 @@ class MultimediaManager:
         return results
 
     async def _execute_tts_tasks(
-        self, plan: MediaPlan, prior_results: list[MediaTaskResult], correlation_id: str
+        self, plan: MediaPlan, prior_results: list[MediaTaskResult], correlation_id: str, language: str | None = None
     ) -> list[MediaTaskResult]:
         narration_by_scene = {
             result.scene_id: result.metadata.get("text", "")
@@ -200,7 +278,7 @@ class MultimediaManager:
             async with semaphore:
                 text = narration_by_scene.get(scene_plan.scene_id, "")
                 return await asyncio.to_thread(
-                    self.tts_agent.synthesize, scene_plan.scene_id, text, correlation_id
+                    self.tts_agent.synthesize, scene_plan.scene_id, text, correlation_id, language
                 )
 
         results = await asyncio.gather(*(run_tts(scene_plan) for scene_plan in plan.scenes))
@@ -292,11 +370,18 @@ class MultimediaManager:
         try:
             payload = json.loads(self.workspace.state_path.read_text())
             self.media_assets = [MediaAsset.model_validate(item) for item in payload.get("media_assets", [])]
+            loaded_status = payload.get("video_status", "idle")
+            loaded_message = payload.get("message", "")
+            loaded_error = payload.get("error_code", "")
+            if loaded_status == "unavailable" and self.multimedia_enabled:
+                loaded_status = "idle"
+                loaded_message = self._capability_message()
+                loaded_error = ""
             self.last_result = VideoGenerationResult(
-                status=payload.get("video_status", "idle"),
-                message=payload.get("message", ""),
+                status=loaded_status,
+                message=loaded_message,
                 artifact_path=payload.get("artifact_path", ""),
-                error_code=payload.get("error_code", ""),
+                error_code=loaded_error,
                 media_assets=self.media_assets,
             )
         except (json.JSONDecodeError, ValueError):

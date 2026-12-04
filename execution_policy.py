@@ -9,9 +9,8 @@ def should_run_critic(scene_update: dict, presentation_state: dict | None = None
         if not presentation_state.get("current_scene") and not presentation_state.get("completed_scenes"):
             return False
     return (
-        scene_update.get("action") == "start_new_scene"
-        or scene_update.get("kind") in {"pipeline", "metric"}
-        or len(scene_update.get("cards") or []) > 3
+        scene_update.get("kind") in {"pipeline", "metric"}
+        or len(scene_update.get("cards") or []) > 4
         or scene_update.get("presentation_stage") == "architecture"
     )
 

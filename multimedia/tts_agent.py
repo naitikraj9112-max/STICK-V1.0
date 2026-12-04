@@ -1,5 +1,6 @@
 """Convert narration scripts into audio via provider abstraction."""
 
+import inspect
 import logging
 from uuid import uuid4
 
@@ -17,7 +18,9 @@ class TTSAgent:
         self.provider = provider
         self.workspace = workspace
 
-    def synthesize(self, scene_id: str, text: str, correlation_id: str = "-") -> MediaTaskResult:
+    def synthesize(
+        self, scene_id: str, text: str, correlation_id: str = "-", language: str | None = None
+    ) -> MediaTaskResult:
         task_id = str(uuid4())
         if not text.strip():
             return MediaTaskResult(task_id=task_id, scene_id=scene_id, task_type="tts", status="skipped")
@@ -32,7 +35,11 @@ class TTSAgent:
             )
         output = self.workspace.audio_path(scene_id)
         try:
-            result = self.provider.synthesize(text, output, correlation_id)
+            params = inspect.signature(self.provider.synthesize).parameters
+            if language and "language" in params:
+                result = self.provider.synthesize(text, output, correlation_id, language=language)
+            else:
+                result = self.provider.synthesize(text, output, correlation_id)
             return MediaTaskResult(
                 task_id=task_id,
                 scene_id=scene_id,

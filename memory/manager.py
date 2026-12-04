@@ -29,10 +29,14 @@ class MemoryManager:
             LOGGER.warning("Memory is unavailable; continuing without it: %s", error)
             self.repository = UnavailableMemoryRepository()
         self.retrieval = retrieval or LexicalMemoryRetrieval()
+        self._working_cache: dict[str, MemoryRecord] | None = None
+        self._records_cache: dict[tuple[str, str | None], list[MemoryRecord]] = {}
 
     def remember(self, key: str, value, importance: float = 0.5) -> None:
         records = self._working_records()
         existing = records.get(key)
+        if existing and existing.content.get("value") == value and existing.importance == importance:
+            return
         fields = {
             "type": "working_memory", "content": {"key": key, "value": value}, "importance": importance,
             "user_id": self.scope.user_id, "presentation_id": self.scope.presentation_id, "session_id": self.scope.session_id,
@@ -41,7 +45,9 @@ class MemoryManager:
         if existing:
             fields["id"] = existing.id
         records[key] = MemoryRecord(**fields)
-        self._safe_write(lambda: self.repository.save_working(self.scope, records))
+        if self._safe_write(lambda: self.repository.save_working(self.scope, records)):
+            if not isinstance(self.repository, UnavailableMemoryRepository):
+                self._working_cache = records
 
     def retrieve(self, key: str, default=None):
         record = self._working_records().get(key)
@@ -80,6 +86,8 @@ class MemoryManager:
         return True
 
     def clear_session(self) -> None:
+        self._working_cache = {}
+        self._records_cache.pop((self.scope.user_id, self.scope.presentation_id), None)
         self._safe_write(lambda: self.repository.clear_session(self.scope))
 
     def get_relevant_memory(self, query: str, limit: int = 5) -> list[dict]:
@@ -100,29 +108,44 @@ class MemoryManager:
             return "unavailable"
 
     def _working_records(self) -> dict[str, MemoryRecord]:
+        if isinstance(self.repository, UnavailableMemoryRepository):
+            return {}
+        if self._working_cache is not None:
+            return dict(self._working_cache)
         try:
-            return self.repository.get_working(self.scope)
+            records = self.repository.get_working(self.scope)
+            self._working_cache = dict(records)
+            return records
         except Exception as error:
             LOGGER.warning("Memory read failed; continuing without memory: %s", error)
             return {}
 
     def _safe_records(self, user_id: str, presentation_id: str | None) -> list[MemoryRecord]:
+        cache_key = (user_id, presentation_id)
+        if cache_key in self._records_cache:
+            return list(self._records_cache[cache_key])
         try:
-            return self.repository.list_records(user_id, presentation_id)
+            records = self.repository.list_records(user_id, presentation_id)
+            if not isinstance(self.repository, UnavailableMemoryRepository):
+                self._records_cache[cache_key] = list(records)
+            return list(records)
         except Exception as error:
             LOGGER.warning("Memory read failed; continuing without memory: %s", error)
             return []
 
-    def _safe_write(self, operation) -> None:
+    def _safe_write(self, operation) -> bool:
         try:
             operation()
+            return True
         except Exception as error:
             LOGGER.warning("Memory write failed; presentation continues: %s", error)
+            return False
 
     def _upsert_record(self, memory_type: str, content: dict, importance: float, presentation_id: str | None = "use_scope") -> MemoryRecord:
         target_presentation = self.scope.presentation_id if presentation_id == "use_scope" else presentation_id
+        existing_records = self._safe_records(self.scope.user_id, target_presentation)
         matches = [
-            record for record in self._safe_records(self.scope.user_id, target_presentation)
+            record for record in existing_records
             if record.type == memory_type and record.content == content
         ]
         existing = matches[0] if matches else None
@@ -137,5 +160,10 @@ class MemoryManager:
         if existing:
             fields["id"] = existing.id
         record = MemoryRecord(**fields)
-        self._safe_write(lambda: self.repository.save_record(record))
+        if self._safe_write(lambda: self.repository.save_record(record)):
+            cache_key = (self.scope.user_id, target_presentation)
+            if cache_key in self._records_cache:
+                updated = [r for r in self._records_cache[cache_key] if r.id != record.id]
+                updated.append(record)
+                self._records_cache[cache_key] = updated
         return record

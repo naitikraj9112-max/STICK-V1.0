@@ -63,6 +63,9 @@ class PptMasterAdapter:
         output.mkdir(parents=True, exist_ok=True)
         index = scene.get("slide_index", 1)
         path = output / (filename or _slide_filename(index, scene))
+        for stale in output.glob(f"{index:02d}_*.svg"):
+            if stale != path:
+                stale.unlink(missing_ok=True)
         background = (scene_images or {}).get(scene.get("id", ""))
         path.write_text(build_scene_svg(scene, background_image=background), encoding="utf-8")
         return path

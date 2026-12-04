@@ -32,6 +32,7 @@ class PresentationGenerator:
         else:
             self.adapter = None
         self.last_result = GenerationResult(status="idle")
+        self._run_lock = Lock()
         self._debounce_lock = Lock()
         self._debounce_timer: Timer | None = None
         self._pending_action: str | None = None
@@ -57,7 +58,20 @@ class PresentationGenerator:
         if action and state:
             self.generate_for_action(action, state)
 
+    def cancel_pending(self) -> None:
+        """Cancel any queued debounced export on session teardown."""
+        with self._debounce_lock:
+            if self._debounce_timer:
+                self._debounce_timer.cancel()
+                self._debounce_timer = None
+            self._pending_action = None
+            self._pending_state = None
+
     def generate_for_action(self, action: str, state: dict) -> GenerationResult:
+        with self._run_lock:
+            return self._generate_for_action_locked(action, state)
+
+    def _generate_for_action_locked(self, action: str, state: dict) -> GenerationResult:
         scenes = enrich_scenes_for_export(state)
         if not scenes:
             return self._set(GenerationResult(status="idle", message="No scene requires generation."))
@@ -80,14 +94,15 @@ class PresentationGenerator:
                 scene_id=scene["id"],
                 message=f"Building {visual_strategy(scene)} for {scene.get('presentation_stage', 'slide')}…",
             ))
-            self._write_scenes(action, scenes, workspace, self._resolve_scene_images(state))
+            scene_images = self._resolve_scene_images(state)
+            self._write_scenes(action, scenes, workspace, scene_images)
             self._set(GenerationResult(status="validating", scene_id=scene["id"], message="Validating structured SVG pages…"))
             issues = self.adapter.validate(workspace)
             corrected = False
             if issues and GENERATION_MAX_CORRECTIONS:
                 LOGGER.info("%s applying structured correction pass issues=%s", log_prefix, len(issues))
                 corrected_scenes = [compact_scene_for_retry(item) for item in scenes]
-                self.adapter.write_all_scenes(corrected_scenes, workspace)
+                self.adapter.write_all_scenes(corrected_scenes, workspace, scene_images=scene_images)
                 issues = self.adapter.validate(workspace)
                 corrected = True
             if issues:
@@ -129,7 +144,7 @@ class PresentationGenerator:
 
     def _write_scenes(self, action: str, scenes: list[dict], workspace: Path, scene_images: dict[str, str] | None = None) -> None:
         images = scene_images or {}
-        if self._should_incremental(action, scenes):
+        if self._should_incremental(action, scenes, workspace):
             target = scenes[-1]
             filename = _slide_filename(target["slide_index"], target)
             self.adapter.write_scene_svg(target, workspace, filename=filename, scene_images=images)
@@ -137,10 +152,17 @@ class PresentationGenerator:
         self.adapter.write_all_scenes(scenes, workspace, scene_images=images)
 
     @staticmethod
-    def _should_incremental(action: str, scenes: list[dict]) -> bool:
-        if action == "sync_images":
+    def _should_incremental(action: str, scenes: list[dict], workspace: Path | None = None) -> bool:
+        if action == "sync_images" or action not in {"merge", "replace"} or not scenes:
             return False
-        return action in {"merge", "replace"} and bool(scenes)
+        if workspace is not None:
+            svg_dir = workspace / "svg_output"
+            if not svg_dir.is_dir():
+                return False
+            existing = list(svg_dir.glob("*.svg"))
+            if len(existing) != len(scenes):
+                return False
+        return True
 
     def status(self) -> dict:
         return self.last_result.model_dump()
