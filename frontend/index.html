@@ -4598,6 +4598,7 @@
     let connectionLabel = "disconnected";
     let sessionStatus = "created";
     let generationPhase = "idle";
+    let generationMessage = "";
     let videoPhase = "idle";
     let liveImageryPhase = "idle";
     let generationPollTimer = null;
@@ -6134,7 +6135,10 @@
       else if (isLive && count === 0) pct = 8;
       else if (count > 0) pct = Math.min(72, 18 + count * 10);
 
-      if (generationPhase === "generating") pct = Math.max(pct, 78);
+      if (generationPhase === "generating") {
+        const isExporting = String(generationMessage || "").startsWith("Exporting");
+        pct = Math.max(pct, isExporting ? 89 : 78);
+      }
       if (generationPhase === "validating") pct = Math.max(pct, 85);
       if (generationPhase === "ready") pct = Math.max(pct, 92);
 
@@ -7288,6 +7292,7 @@
 
         const generation = presentation.generation || {};
         generationPhase = generation.status || "idle";
+        generationMessage = generation.message || "";
         const info = GENERATION_LABELS[generationPhase] || GENERATION_LABELS.idle;
         generationStatus.textContent = generation.status === "ready" ? "Ready" : generation.status === "generating" || generation.status === "validating" ? "Generating…" : info.title;
         generationDetail.textContent = generation.message || info.detail;

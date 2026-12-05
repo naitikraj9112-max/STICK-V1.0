@@ -162,3 +162,80 @@ def test_cancel_pending_stops_debounced_export():
         generator.cancel_pending()
         time.sleep(0.7)
         assert adapter.validate_calls == 0
+
+
+def test_schedule_coalesces_concurrent_updates_to_latest_state():
+    from threading import Event
+
+    started_first = Event()
+    release_first = Event()
+    exported_titles: list[str] = []
+
+    class SlowBlockingAdapter(SpyAdapter):
+        def __init__(self):
+            super().__init__()
+            self._last_title = ""
+
+        def write_all_scenes(self, scenes, workspace: Path, scene_images=None):
+            self._last_title = scenes[-1]["content"]["title"]
+            super().write_all_scenes(scenes, workspace, scene_images=scene_images)
+
+        def export(self, workspace: Path) -> Path:
+            if not started_first.is_set():
+                started_first.set()
+                release_first.wait(timeout=5)
+            exported_titles.append(self._last_title)
+            return super().export(workspace)
+
+    with TemporaryDirectory() as tmpdir:
+        seen_statuses: list[tuple[str, str]] = []
+        adapter = SlowBlockingAdapter()
+        generator = PresentationGenerator(adapter=adapter, artifact_dir=Path(tmpdir), session_id="coalesce-test")
+        orig_set_if = generator._set_if_current
+
+        def capture(epoch, result, cleanup_on_stale=True):
+            seen_statuses.append((result.status, result.message))
+            return orig_set_if(epoch, result, cleanup_on_stale=cleanup_on_stale)
+
+        generator._set_if_current = capture  # type: ignore[method-assign]
+
+        generator.schedule_for_action("start_new_scene", _sample_state(title="Slide 1"))
+        assert started_first.wait(timeout=3)
+
+        # Rapidly queue 3 updates while Slide 1 export is still running; only Slide 4 should run next.
+        generator.schedule_for_action("start_new_scene", _sample_state(title="Slide 2"))
+        generator.schedule_for_action("start_new_scene", _sample_state(title="Slide 3"))
+        generator.schedule_for_action("start_new_scene", _sample_state(title="Slide 4"))
+        release_first.set()
+
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline and (generator._worker_active or len(exported_titles) < 2):
+            time.sleep(0.05)
+
+        assert exported_titles == ["Slide 1", "Slide 4"]
+        assert adapter.validate_calls == 2
+        assert ("validating", "Validating structured SVG pages…") in seen_statuses
+        assert any(status == "generating" and msg.startswith("Exporting ") for status, msg in seen_statuses)
+
+
+def test_adapter_export_uses_explicit_output_and_quiet_flags():
+    with TemporaryDirectory() as tmpdir:
+        workspace = Path(tmpdir)
+        adapter = PptMasterAdapter(tmpdir, workspace)
+        captured = {}
+
+        def fake_run(script, ws, *arguments):
+            captured["script"] = script
+            captured["args"] = arguments
+            target = workspace / "exports" / "presentation.pptx"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"PK\x03\x04pptx")
+            return type("Proc", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+        adapter._run = fake_run  # type: ignore[method-assign]
+        out = adapter.export(workspace)
+        assert captured["script"] == "svg_to_pptx.py"
+        assert "--quick-generate" in captured["args"]
+        assert "-o" in captured["args"]
+        assert "-q" in captured["args"]
+        assert out == workspace / "exports" / "presentation.pptx"

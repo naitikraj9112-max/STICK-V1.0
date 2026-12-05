@@ -1,13 +1,63 @@
 """Thin adapter for PPT Master's SVG quality and native-PPTX export scripts."""
 
+import contextlib
+import importlib
+import io
 import json
+import logging
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from threading import Lock
 
 from config import PPT_MASTER_WORKSPACE
 from presentation_generator.svg_templates import _slide_filename
+
+LOGGER = logging.getLogger(__name__)
+
+_IN_PROCESS_LOCK = Lock()
+_LOADED_SCRIPTS_DIR: Path | None = None
+_ENTRYPOINTS: dict[str, object] = {}
+
+
+def _load_in_process_entrypoints(scripts_dir: Path) -> tuple[object, object] | None:
+    """Import PPT Master's validator and exporter once per process for fast reuse."""
+    resolved = scripts_dir.resolve()
+    with _IN_PROCESS_LOCK:
+        global _LOADED_SCRIPTS_DIR
+        if _LOADED_SCRIPTS_DIR == resolved and "quality" in _ENTRYPOINTS and "pptx" in _ENTRYPOINTS:
+            return _ENTRYPOINTS["quality"], _ENTRYPOINTS["pptx"]
+        if _LOADED_SCRIPTS_DIR is not None and _LOADED_SCRIPTS_DIR != resolved:
+            return None
+        if not (resolved / "svg_quality" / "cli.py").is_file() or not (resolved / "svg_to_pptx").is_dir():
+            return None
+
+        os.environ.setdefault("PPT_MASTER_DISABLE_WORKFLOW_TRANSCRIPT", "1")
+        orig_stdout, orig_stderr = sys.stdout, sys.stderr
+        try:
+            if str(resolved) not in sys.path:
+                sys.path.insert(0, str(resolved))
+            quality_mod = importlib.import_module("svg_quality.cli")
+            pptx_mod = importlib.import_module("svg_to_pptx")
+            _LOADED_SCRIPTS_DIR = resolved
+            _ENTRYPOINTS["quality"] = quality_mod.main
+            _ENTRYPOINTS["pptx"] = pptx_mod.main
+            return quality_mod.main, pptx_mod.main
+        except Exception:
+            LOGGER.debug("In-process PPT Master import failed; falling back to subprocess", exc_info=True)
+            return None
+        finally:
+            sys.stdout, sys.stderr = orig_stdout, orig_stderr
+
+
+def warm_ppt_master(root: str | Path) -> bool:
+    """Pre-load PPT Master modules in the background so first export is immediate."""
+    if not root:
+        return False
+    scripts = Path(root) / "skills" / "ppt-master" / "scripts"
+    return _load_in_process_entrypoints(scripts) is not None
 
 
 def prepare_session_workspace(session_workspace: Path, template_workspace: str | Path | None = None) -> Path:
@@ -113,16 +163,53 @@ class PptMasterAdapter:
         return issues
 
     def export(self, workspace: Path) -> Path:
-        result = self._run("svg_to_pptx.py", workspace, "--quick-generate")
+        exports_dir = workspace / "exports"
+        exports_dir.mkdir(parents=True, exist_ok=True)
+        target = exports_dir / "presentation.pptx"
+        result = self._run(
+            "svg_to_pptx.py",
+            workspace,
+            "--quick-generate",
+            "-o",
+            str(target),
+            "-q",
+        )
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "").strip().splitlines()
             raise RuntimeError(detail[-1] if detail else "PPT Master native PPTX export failed")
-        exports = sorted((workspace / "exports").glob("*.pptx"), key=lambda path: path.stat().st_mtime)
+        if target.is_file():
+            return target
+        exports = sorted(exports_dir.glob("*.pptx"), key=lambda path: path.stat().st_mtime)
         if not exports:
             raise RuntimeError("PPT Master export produced no PPTX artifact")
         return exports[-1]
 
     def _run(self, script: str, workspace: Path, *arguments: str):
+        in_proc = _load_in_process_entrypoints(self.scripts)
+        if in_proc is not None and script in {"svg_quality_checker.py", "svg_to_pptx.py"}:
+            quality_main, pptx_main = in_proc
+            with _IN_PROCESS_LOCK:
+                buf = io.StringIO()
+                orig_argv = sys.argv
+                try:
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        try:
+                            if script == "svg_quality_checker.py":
+                                sys.argv = [str(self.scripts / script), str(workspace), *arguments]
+                                quality_main()
+                                code = 0
+                            else:
+                                code = int(pptx_main([str(workspace), *arguments]))
+                        except SystemExit as exc:
+                            code = int(exc.code) if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+                finally:
+                    sys.argv = orig_argv
+                return subprocess.CompletedProcess(
+                    args=[script, str(workspace), *arguments],
+                    returncode=code,
+                    stdout=buf.getvalue(),
+                    stderr="",
+                )
         return subprocess.run(
             [sys.executable, str(self.scripts / script), str(workspace), *arguments],
             capture_output=True,

@@ -54,7 +54,7 @@ from multimedia.video_renderer import resolve_ffmpeg_executable
 from presentation_context import normalize_output_language
 from presentation_cover import is_cover_scene
 from presentation_themes import list_accent_swatches, list_template_presets, normalize_theme
-from presentation_generator.ppt_master_adapter import PptMasterAdapter
+from presentation_generator.ppt_master_adapter import PptMasterAdapter, warm_ppt_master
 from presentation_generator.scene_images import resolve_scene_image_path
 from projects import ProjectManager
 from reliability import failure
@@ -104,6 +104,8 @@ def start_communication_server(
     server.project_manager = projects
     if DATABASE_URL:
         Thread(target=lambda: get_postgres_pool(DATABASE_URL).warm(), daemon=True).start()
+    if PPT_MASTER_ROOT:
+        Thread(target=lambda: warm_ppt_master(PPT_MASTER_ROOT), daemon=True).start()
     LOGGER.info("Presentation server listening on http://%s:%s", host, port)
     if block:
         server.serve_forever()

@@ -37,14 +37,17 @@ class PresentationGenerator:
         self._run_lock = Lock()
         self._debounce_lock = Lock()
         self._debounce_timer: Timer | None = None
+        self._worker_active = False
         self._pending_action: str | None = None
         self._pending_state: dict | None = None
 
     def schedule_for_action(self, action: str, state: dict) -> None:
-        """Debounce rapid merge/focus updates before exporting PPTX."""
+        """Debounce and coalesce rapid updates so only the latest state exports."""
         with self._debounce_lock:
             self._pending_action = action
             self._pending_state = state
+            if self._worker_active:
+                return
             if self._debounce_timer:
                 self._debounce_timer.cancel()
             self._debounce_timer = Timer(GENERATION_DEBOUNCE_SECONDS, self._run_pending)
@@ -53,12 +56,27 @@ class PresentationGenerator:
 
     def _run_pending(self) -> None:
         with self._debounce_lock:
+            if self._worker_active:
+                return
             action = self._pending_action
             state = self._pending_state
             self._pending_action = None
             self._pending_state = None
-        if action and state:
-            self.generate_for_action(action, state)
+            self._debounce_timer = None
+            if not action or not state:
+                return
+            self._worker_active = True
+        try:
+            while action and state:
+                self.generate_for_action(action, state)
+                with self._debounce_lock:
+                    action = self._pending_action
+                    state = self._pending_state
+                    self._pending_action = None
+                    self._pending_state = None
+        finally:
+            with self._debounce_lock:
+                self._worker_active = False
 
     def cancel_pending(self) -> None:
         """Cancel any queued debounced export on session teardown."""
@@ -148,6 +166,16 @@ class PresentationGenerator:
                     quality_issues=issues,
                     artifact_path=previous.artifact_path,
                 ))
+            if not self._set_if_current(
+                start_epoch,
+                GenerationResult(
+                    status="generating",
+                    scene_id=scene["id"],
+                    message=f"Exporting {len(scenes)} slide{'s' if len(scenes) != 1 else ''} to PowerPoint…",
+                ),
+                cleanup_on_stale=False,
+            ):
+                return self.last_result
             artifact = self.adapter.export(workspace)
             with self._state_lock:
                 if self._epoch != start_epoch:
