@@ -1229,3 +1229,119 @@ def test_separated_frontend_pwa_assets_cors_and_deployment_config():
         finally:
             server.shutdown()
             server.server_close()
+
+
+def test_pwa_ios_android_install_and_mobile_optimizations():
+    import config as cfg
+    from PIL import Image
+
+    frontend_dir = cfg.FRONTEND_DIR
+    icons_dir = frontend_dir / "icons"
+
+    expected_icons = {
+        "icon-192.png": (192, 192),
+        "icon-512.png": (512, 512),
+        "icon-maskable-512.png": (512, 512),
+        "apple-touch-icon.png": (180, 180),
+    }
+    for filename, expected_size in expected_icons.items():
+        icon_path = icons_dir / filename
+        assert icon_path.is_file(), f"Missing PWA icon {filename}"
+        with Image.open(icon_path) as im:
+            assert im.size == expected_size
+            if filename == "apple-touch-icon.png":
+                assert im.mode == "RGB"
+
+    manifest = json.loads((frontend_dir / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert manifest["display"] == "standalone"
+    assert manifest["start_url"] == "/"
+    assert manifest["id"] == "/"
+    assert any(i.get("sizes") == "192x192" and i.get("type") == "image/png" for i in manifest["icons"])
+    assert any(
+        i.get("sizes") == "512x512" and i.get("type") == "image/png" and i.get("purpose") == "any"
+        for i in manifest["icons"]
+    )
+    assert any(
+        i.get("sizes") == "512x512" and i.get("type") == "image/png" and i.get("purpose") == "maskable"
+        for i in manifest["icons"]
+    )
+
+    sw_js = (frontend_dir / "sw.js").read_text(encoding="utf-8")
+    assert "stick-static-v2" in sw_js
+    assert "/static/offline.html" in sw_js
+    assert "/static/pwa-install.js" in sw_js
+    assert "/static/pwa-install.css" in sw_js
+    assert "/apple-touch-icon.png" in sw_js
+    assert 'event.request.mode === "navigate"' in sw_js
+
+    offline_html = (frontend_dir / "offline.html").read_text(encoding="utf-8")
+    assert "viewport-fit=cover" in offline_html
+    assert "window.location.reload()" in offline_html
+
+    pwa_js = (frontend_dir / "pwa-install.js").read_text(encoding="utf-8")
+    assert "beforeinstallprompt" in pwa_js
+    assert "Add to Home Screen" in pwa_js
+    assert "Install Stick on iPhone & iPad" in pwa_js
+    assert "Install Stick on Android" in pwa_js
+    assert "syncThemeColor" in pwa_js
+
+    pwa_css = (frontend_dir / "pwa-install.css").read_text(encoding="utf-8")
+    assert "@media (min-width: 1025px) and (pointer: fine)" in pwa_css
+    assert "env(safe-area-inset-bottom" in pwa_css
+
+    for html_name in ("index.html", "login.html"):
+        html_text = (frontend_dir / html_name).read_text(encoding="utf-8")
+        assert "viewport-fit=cover" in html_text
+        assert 'name="apple-mobile-web-app-capable" content="yes"' in html_text
+        assert 'name="apple-mobile-web-app-status-bar-style" content="black-translucent"' in html_text
+        assert 'href="/static/icons/apple-touch-icon.png"' in html_text
+        assert 'href="/static/pwa-install.css"' in html_text
+        assert 'src="/static/pwa-install.js"' in html_text
+        assert "data-pwa-install-trigger" in html_text
+        assert "env(safe-area-inset-top" in html_text
+        assert "font-size: 16px !important;" in html_text
+
+    index_html = (frontend_dir / "index.html").read_text(encoding="utf-8")
+    assert "100dvh" in index_html
+    assert "scroll-snap-type: x proximity" in index_html
+
+    session_manager = SessionManager()
+    auth_manager = AuthManager(repository=InMemoryAuthRepository(), secret="pwa-http-secret")
+    project_manager = ProjectManager(repository=InMemoryProjectRepository())
+    with patch("communication.server.SARVAM_API_KEY", ""), patch("memory.repository.DATABASE_URL", ""):
+        server = start_communication_server(
+            session_manager,
+            host="127.0.0.1",
+            port=0,
+            block=False,
+            auth_manager=auth_manager,
+            project_manager=project_manager,
+        )
+        bound_port = server.server_address[1]
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            checks = [
+                ("/apple-touch-icon.png", "image/png"),
+                ("/apple-touch-icon-precomposed.png", "image/png"),
+                ("/static/icons/icon-192.png", "image/png"),
+                ("/static/icons/icon-512.png", "image/png"),
+                ("/static/icons/icon-maskable-512.png", "image/png"),
+                ("/static/offline.html", "text/html"),
+                ("/static/pwa-install.js", "javascript"),
+                ("/static/pwa-install.css", "text/css"),
+                ("/manifest.webmanifest", "application/manifest+json"),
+                ("/sw.js", "javascript"),
+            ]
+            for route, expected_ct in checks:
+                conn = HTTPConnection("127.0.0.1", bound_port, timeout=5)
+                conn.request("GET", route)
+                resp = conn.getresponse()
+                body = resp.read()
+                assert resp.status == 200, f"Unexpected status for {route}: {resp.status}"
+                assert expected_ct in (resp.getheader("Content-Type") or "").lower(), route
+                assert len(body) > 0
+                conn.close()
+        finally:
+            server.shutdown()
+            server.server_close()

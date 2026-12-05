@@ -3,12 +3,20 @@
 
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description"
     content="Stick — Speak to build live 16:9 presentations, AI visuals, and editable PowerPoint decks.">
+  <meta name="theme-color" content="#090a0d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Stick">
   <title>Stick — Live Voice to PowerPoint</title>
   <link rel="icon" href="/static/stick-logo.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/pwa-install.css">
   <script src="/static/config.js"></script>
   <script>
     (() => {
@@ -1130,6 +1138,77 @@
         animation: none !important;
       }
     }
+
+    /* ── Mobile iOS & Android PWA Optimizations (Desktop >1024px unchanged) ── */
+    @media (max-width: 1024px) {
+      .topbar-wrap {
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-left: max(12px, env(safe-area-inset-left, 0px));
+        padding-right: max(12px, env(safe-area-inset-right, 0px));
+      }
+
+      main.landing-flow {
+        padding-left: max(14px, env(safe-area-inset-left, 0px));
+        padding-right: max(14px, env(safe-area-inset-right, 0px));
+        padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+      }
+
+      .chapter {
+        scroll-margin-top: calc(76px + env(safe-area-inset-top, 0px));
+      }
+
+      .field input {
+        font-size: 16px !important;
+        min-height: 46px;
+      }
+
+      .auth-tab,
+      .btn-email-submit,
+      .btn-google,
+      .btn-guest,
+      .theme-toggle,
+      .nav-cta,
+      .pwa-install-pill-btn {
+        min-height: 40px;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .topbar {
+        padding: 8px 10px;
+        gap: 8px;
+      }
+
+      .brand small {
+        display: none;
+      }
+
+      .nav-actions {
+        gap: 6px;
+      }
+
+      .theme-toggle {
+        padding: 7px 10px;
+      }
+
+      .nav-cta {
+        padding: 8px 12px;
+        font-size: 12px;
+      }
+
+      .pwa-install-pill-btn {
+        min-height: 34px;
+        padding: 0 10px;
+        font-size: 11.5px;
+      }
+
+      .auth-showcase,
+      .auth-card {
+        padding: 22px 18px;
+      }
+    }
   </style>
 </head>
 
@@ -1177,6 +1256,9 @@
         <a href="#auth-section">Account</a>
       </nav>
       <div class="nav-actions">
+        <button type="button" class="pwa-install-pill-btn hidden" id="login-pwa-install-btn" data-pwa-install-trigger>
+          <span data-pwa-install-label>Install App</span>
+        </button>
         <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle light and dark theme"
           aria-pressed="true">
           <span id="theme-icon" aria-hidden="true">☀</span>
@@ -1440,6 +1522,7 @@
       themeIcon.textContent = clean === "dark" ? "☀" : "☾";
       themeLabel.textContent = clean === "dark" ? "Light mode" : "Dark mode";
       themeToggleBtn.setAttribute("aria-pressed", clean === "dark" ? "true" : "false");
+      if (window.StickPWA) window.StickPWA.syncThemeColor(clean);
     }
     applyTheme(document.documentElement.dataset.theme || "dark");
     themeToggleBtn.addEventListener("click", () => {
@@ -2389,6 +2472,7 @@
       requestAnimationFrame(renderFrame);
     })();
   </script>
+  <script src="/static/pwa-install.js"></script>
 </body>
 
 </html>

@@ -3,11 +3,19 @@
 
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Stick — Speak to build your presentation.">
+  <meta name="theme-color" content="#090a0d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Stick">
   <title>Stick — Speak to build your deck</title>
   <link rel="icon" href="/static/stick-logo.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/pwa-install.css">
   <script src="/static/config.js"></script>
   <script>
     (() => {
@@ -3841,6 +3849,173 @@
         transition-duration: 0.01ms !important;
       }
     }
+
+    /* ── Mobile iOS & Android PWA Optimizations (Desktop >1024px unchanged) ── */
+    @media (max-width: 1024px) {
+      .app,
+      .app-main {
+        min-height: 100dvh;
+      }
+
+      .app-main {
+        grid-template-rows: calc(54px + env(safe-area-inset-top, 0px)) auto minmax(0, 1fr);
+      }
+
+      .header {
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-left: max(12px, env(safe-area-inset-left, 0px));
+        padding-right: max(12px, env(safe-area-inset-right, 0px));
+        overflow-x: clip;
+      }
+
+      .nav-sidebar {
+        top: max(12px, env(safe-area-inset-top, 0px));
+        bottom: max(12px, env(safe-area-inset-bottom, 0px));
+        left: max(12px, env(safe-area-inset-left, 0px));
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .director-column {
+        top: max(10px, env(safe-area-inset-top, 0px));
+        bottom: max(10px, env(safe-area-inset-bottom, 0px));
+        right: max(10px, env(safe-area-inset-right, 0px));
+        -webkit-overflow-scrolling: touch;
+      }
+
+      input,
+      textarea,
+      select,
+      .transcript-fallback textarea,
+      .modal-card input,
+      .projects-search,
+      .template-title-row input {
+        font-size: 16px !important;
+      }
+
+      button,
+      a,
+      [role="button"] {
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+
+      .slide-strip,
+      .project-tabs-bar,
+      .projects-grid,
+      .template-grid,
+      .stage-column {
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .modal-backdrop {
+        padding: max(16px, env(safe-area-inset-top, 0px))
+          max(14px, env(safe-area-inset-right, 0px))
+          max(16px, env(safe-area-inset-bottom, 0px))
+          max(14px, env(safe-area-inset-left, 0px));
+      }
+
+      .modal-card,
+      .template-modal-card {
+        max-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+    }
+
+    @media (max-width: 768px) {
+      .stage-column {
+        padding: 8px max(12px, env(safe-area-inset-right, 0px))
+          calc(14px + env(safe-area-inset-bottom, 0px))
+          max(12px, env(safe-area-inset-left, 0px));
+        gap: 10px;
+      }
+
+      .stage-frame {
+        width: 100%;
+        border-radius: 14px;
+      }
+
+      .stage-toolbar {
+        padding: 8px 12px;
+      }
+
+      .stage-nav-btn {
+        width: 34px;
+        height: 34px;
+      }
+
+      .slide-strip {
+        scroll-snap-type: x proximity;
+        gap: 8px;
+      }
+
+      .slide-thumb {
+        flex: 0 0 116px;
+        scroll-snap-align: start;
+      }
+
+      .slide-thumb-delete {
+        width: 28px;
+        height: 28px;
+        top: 4px;
+        right: 4px;
+      }
+
+      .listen-rings {
+        width: clamp(92px, 24vw, 128px);
+        height: clamp(92px, 24vw, 128px);
+      }
+
+      .empty-sub {
+        font-size: 13px;
+        margin-bottom: var(--s3);
+      }
+
+      .flow-command-dock {
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+
+      .center-transcript .transcript-text {
+        max-width: calc(100vw - 110px);
+      }
+    }
+
+    @media (max-width: 600px) {
+      .flow-command-capsule {
+        padding: 8px 10px;
+        gap: 8px;
+      }
+
+      .flow-command-capsule .btn-start {
+        min-height: 44px;
+        padding: 0 14px 0 10px;
+      }
+
+      .flow-command-capsule .btn-start-copy small {
+        display: none;
+      }
+
+      .flow-command-capsule .transcript-fallback {
+        flex: 1 1 100%;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .flow-command-capsule .transcript-fallback button {
+        width: 40px;
+        height: 40px;
+      }
+
+      .mobile-nav-btn,
+      .btn-header-pill,
+      .btn-theme,
+      .btn-present {
+        min-height: 36px;
+      }
+    }
   </style>
 </head>
 
@@ -3879,6 +4054,11 @@
       </button>
 
       <div class="nav-spacer"></div>
+
+      <button type="button" class="pwa-install-nav-btn hidden" id="pwa-install-nav-btn" data-pwa-install-trigger>
+        <span data-pwa-install-label>Install App</span>
+        <i data-lucide="smartphone"></i>
+      </button>
 
       <div class="account-card" id="account-card">
         <div class="account-row">
@@ -4271,6 +4451,7 @@
       try { localStorage.setItem("stick-theme", clean); } catch (_) { }
       themeIcon.textContent = clean === "dark" ? "☀" : "☾";
       themeLabel.textContent = clean === "dark" ? "Light" : "Dark";
+      if (window.StickPWA) window.StickPWA.syncThemeColor(clean);
     }
     applyTheme(document.documentElement.dataset.theme || "dark");
     themeToggleBtn.addEventListener("click", () => {
@@ -7651,6 +7832,7 @@
       navigator.serviceWorker.register("/sw.js").catch(() => { });
     }
   </script>
+  <script src="/static/pwa-install.js"></script>
 </body>
 
 </html>

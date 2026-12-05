@@ -1,18 +1,55 @@
 {
+  "id": "/",
   "name": "Stick — Live Presentation Engine",
   "short_name": "Stick",
   "description": "Speak to build live 16:9 presentations, AI visuals, and editable PowerPoint decks.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#090a0d",
   "theme_color": "#090a0d",
+  "categories": ["productivity", "utilities"],
   "icons": [
+    {
+      "src": "/static/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "/static/icons/stick-logo.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New Presentation",
+      "short_name": "New Deck",
+      "description": "Open Stick studio and start a new presentation.",
+      "url": "/?action=new",
+      "icons": [
+        {
+          "src": "/static/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

@@ -464,6 +464,14 @@ def make_request_handler(
                 )
                 return
 
+            if path in ("/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"):
+                self._send_frontend_asset(
+                    STATIC_DIR / "icons" / "apple-touch-icon.png",
+                    "image/png",
+                    cache_control="public, max-age=86400",
+                )
+                return
+
             if path == "/sw.js":
                 self._send_frontend_asset(
                     STATIC_DIR / "sw.js",
@@ -483,11 +491,14 @@ def make_request_handler(
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
                 mime = {
+                    ".html": "text/html; charset=utf-8",
                     ".svg": "image/svg+xml",
                     ".png": "image/png",
                     ".jpg": "image/jpeg",
                     ".jpeg": "image/jpeg",
                     ".webp": "image/webp",
+                    ".ico": "image/x-icon",
+                    ".json": "application/json; charset=utf-8",
                     ".css": "text/css; charset=utf-8",
                     ".js": "application/javascript; charset=utf-8",
                     ".webmanifest": "application/manifest+json",
