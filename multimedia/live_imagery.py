@@ -124,6 +124,18 @@ class LiveImageryManager:
         with self._lock:
             return dict(self._status)
 
+    def remove_scene(self, scene_id: str) -> None:
+        """Discard cached imagery metadata when a user deletes a slide."""
+        if not scene_id:
+            return
+        with self._lock:
+            self._paths.pop(scene_id, None)
+            self._status.pop(scene_id, None)
+            self._fingerprints.pop(scene_id, None)
+            self._inflight.discard(scene_id)
+            if self._active_scene_id == scene_id:
+                self._active_scene_id = None
+
     def _content_fingerprint(self, scene: dict) -> str:
         content = scene.get("content") or {}
         cards = content.get("card_items") or []

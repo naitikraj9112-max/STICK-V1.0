@@ -32,6 +32,8 @@ class PresentationGenerator:
         else:
             self.adapter = None
         self.last_result = GenerationResult(status="idle")
+        self._state_lock = Lock()
+        self._epoch = 0
         self._run_lock = Lock()
         self._debounce_lock = Lock()
         self._debounce_timer: Timer | None = None
@@ -67,17 +69,43 @@ class PresentationGenerator:
             self._pending_action = None
             self._pending_state = None
 
+    def _clear_svg_output(self) -> None:
+        adapter_workspace = getattr(self.adapter, "workspace", None)
+        workspace = Path(adapter_workspace) if adapter_workspace else self.session_workspace
+        svg_dir = workspace / "svg_output"
+        if svg_dir.is_dir():
+            for path in svg_dir.glob("*.svg"):
+                path.unlink(missing_ok=True)
+
+    def reset_to_idle(self) -> GenerationResult:
+        """Clear exported PPTX and SVG artifacts when all slides have been removed."""
+        self.cancel_pending()
+        with self._state_lock:
+            self._epoch += 1
+            final = self.session_artifact_dir / "presentation.pptx"
+            final.unlink(missing_ok=True)
+            result = GenerationResult(status="idle", message="Builds automatically as you speak")
+            self.last_result = result
+        if self._run_lock.acquire(blocking=False):
+            try:
+                self._clear_svg_output()
+            finally:
+                self._run_lock.release()
+        return result
+
     def generate_for_action(self, action: str, state: dict) -> GenerationResult:
         with self._run_lock:
             return self._generate_for_action_locked(action, state)
 
     def _generate_for_action_locked(self, action: str, state: dict) -> GenerationResult:
+        with self._state_lock:
+            start_epoch = self._epoch
         scenes = enrich_scenes_for_export(state)
         if not scenes:
-            return self._set(GenerationResult(status="idle", message="No scene requires generation."))
+            return self._set_if_current(start_epoch, GenerationResult(status="idle", message="No scene requires generation."))
         scene = scenes[-1]
         if not self.adapter or not self.adapter.available:
-            return self._set(GenerationResult(status="unavailable", scene_id=scene.get("id"), message="PPT Master is not configured."))
+            return self._set_if_current(start_epoch, GenerationResult(status="unavailable", scene_id=scene.get("id"), message="PPT Master is not configured."))
         previous = self.last_result
         log_prefix = f"[{self.session_id}]" if self.session_id else "[generation]"
         try:
@@ -89,17 +117,23 @@ class PresentationGenerator:
                 workspace.mkdir(parents=True, exist_ok=True)
                 (workspace / "validation").mkdir(parents=True, exist_ok=True)
             LOGGER.info("%s generation started scenes=%s action=%s stage=%s", log_prefix, len(scenes), action, scene.get("presentation_stage"))
-            self._set(GenerationResult(
+            if not self._set_if_current(start_epoch, GenerationResult(
                 status="generating",
                 scene_id=scene["id"],
                 message=f"Building {visual_strategy(scene)} for {scene.get('presentation_stage', 'slide')}…",
-            ))
+            ), cleanup_on_stale=False):
+                return self.last_result
             scene_images = self._resolve_scene_images(state)
             self._write_scenes(action, scenes, workspace, scene_images)
-            self._set(GenerationResult(status="validating", scene_id=scene["id"], message="Validating structured SVG pages…"))
+            if not self._set_if_current(start_epoch, GenerationResult(status="validating", scene_id=scene["id"], message="Validating structured SVG pages…")):
+                return self.last_result
             issues = self.adapter.validate(workspace)
             corrected = False
             if issues and GENERATION_MAX_CORRECTIONS:
+                with self._state_lock:
+                    if self._epoch != start_epoch:
+                        self._clear_svg_output()
+                        return self.last_result
                 LOGGER.info("%s applying structured correction pass issues=%s", log_prefix, len(issues))
                 corrected_scenes = [compact_scene_for_retry(item) for item in scenes]
                 self.adapter.write_all_scenes(corrected_scenes, workspace, scene_images=scene_images)
@@ -107,7 +141,7 @@ class PresentationGenerator:
                 corrected = True
             if issues:
                 LOGGER.warning("%s generation failed validation scene=%s issues=%s", log_prefix, scene.get("id"), issues[:3])
-                return self._set(GenerationResult(
+                return self._set_if_current(start_epoch, GenerationResult(
                     status="error",
                     scene_id=scene["id"],
                     message="Generated slide did not pass structured quality validation.",
@@ -115,20 +149,27 @@ class PresentationGenerator:
                     artifact_path=previous.artifact_path,
                 ))
             artifact = self.adapter.export(workspace)
+            with self._state_lock:
+                if self._epoch != start_epoch:
+                    self._clear_svg_output()
+                    return self.last_result
             self.session_artifact_dir.mkdir(parents=True, exist_ok=True)
             final = self.session_artifact_dir / "presentation.pptx"
             shutil.copy2(artifact, final)
-            LOGGER.info("%s generation completed artifact=%s slides=%s corrected=%s", log_prefix, final, len(scenes), corrected)
-            return self._set(GenerationResult(
+            if not self._set_if_current(start_epoch, GenerationResult(
                 status="ready",
                 scene_id=scene["id"],
                 artifact_path=str(final),
                 corrected=corrected,
                 message=f"Deck synced · {len(scenes)} slide{'s' if len(scenes) != 1 else ''} exported",
-            ))
+            )):
+                final.unlink(missing_ok=True)
+                return self.last_result
+            LOGGER.info("%s generation completed artifact=%s slides=%s corrected=%s", log_prefix, final, len(scenes), corrected)
+            return self.last_result
         except Exception:
             LOGGER.exception("%s generation failed; existing presentation artifact remains usable", log_prefix)
-            return self._set(GenerationResult(
+            return self._set_if_current(start_epoch, GenerationResult(
                 status="error",
                 scene_id=scene.get("id"),
                 message="Presentation generation failed; previous artifact remains available.",
@@ -165,8 +206,19 @@ class PresentationGenerator:
         return True
 
     def status(self) -> dict:
-        return self.last_result.model_dump()
+        with self._state_lock:
+            return self.last_result.model_dump()
+
+    def _set_if_current(self, expected_epoch: int, result: GenerationResult, cleanup_on_stale: bool = True) -> bool:
+        with self._state_lock:
+            if self._epoch != expected_epoch:
+                if cleanup_on_stale:
+                    self._clear_svg_output()
+                return False
+            self.last_result = result
+            return True
 
     def _set(self, result: GenerationResult) -> GenerationResult:
-        self.last_result = result
-        return result
+        with self._state_lock:
+            self.last_result = result
+            return result

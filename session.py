@@ -37,6 +37,7 @@ class PresentationSession(BaseModel):
     session_id: str = Field(default_factory=lambda: str(uuid4()))
     user_id: str = "local-user"
     project_id: str | None = None
+    is_temporary: bool = False
     transcript_history: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
@@ -88,6 +89,7 @@ def session_summary(session: PresentationSession) -> dict:
         "session_id": session.session_id,
         "user_id": session.user_id,
         "project_id": session.project_id,
+        "is_temporary": session.is_temporary,
         "status": session.status,
         "connection_status": session.connection_status,
         "created_at": session.created_at.isoformat(),

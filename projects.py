@@ -134,6 +134,9 @@ class ProjectRepository(ABC):
     def delete_project(self, project_id: str, user_id: str) -> bool: ...
 
     @abstractmethod
+    def delete_user_projects(self, user_id: str) -> int: ...
+
+    @abstractmethod
     def user_owns_session(self, session_id: str, user_id: str) -> bool: ...
 
 
@@ -205,6 +208,15 @@ class InMemoryProjectRepository(ProjectRepository):
             self._projects.pop(str(project_id), None)
             self._flush_to_disk()
             return True
+
+    def delete_user_projects(self, user_id: str) -> int:
+        with self._lock:
+            to_delete = [pid for pid, rec in self._projects.items() if rec.get("user_id") == user_id]
+            for pid in to_delete:
+                self._projects.pop(pid, None)
+            if to_delete:
+                self._flush_to_disk()
+            return len(to_delete)
 
     def user_owns_session(self, session_id: str, user_id: str) -> bool:
         if not session_id:
@@ -385,6 +397,17 @@ class PostgresProjectRepository(ProjectRepository):
 
         return self._run_with_conn(_delete)
 
+    def delete_user_projects(self, user_id: str) -> int:
+        def _delete_user(conn):
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM saved_projects WHERE user_id = %s",
+                    (user_id,),
+                )
+                return int(cur.rowcount or 0)
+
+        return self._run_with_conn(_delete_user)
+
     def user_owns_session(self, session_id: str, user_id: str) -> bool:
         if not session_id:
             return False
@@ -542,6 +565,9 @@ class ProjectManager:
 
     def delete_project(self, project_id: str, user_id: str) -> bool:
         return self.repository.delete_project(project_id, user_id)
+
+    def delete_user_projects(self, user_id: str) -> int:
+        return self.repository.delete_user_projects(user_id)
 
     def user_owns_session(self, session_id: str, user_id: str) -> bool:
         return self.repository.user_owns_session(session_id, user_id)

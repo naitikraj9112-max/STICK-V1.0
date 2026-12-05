@@ -604,3 +604,341 @@ def test_saved_project_media_after_restart_and_disconnected_session_not_reused(t
             finally:
                 server.shutdown()
                 server.server_close()
+
+
+def test_delete_slide_updates_state_exports_and_saved_project(tmp_path):
+    from presentation_generator.models import GenerationResult
+
+    with patch("presentation_generator.generator.PRESENTATION_ARTIFACT_DIR", tmp_path), \
+         patch("multimedia.workspace.PRESENTATION_ARTIFACT_DIR", tmp_path):
+        session_manager = SessionManager()
+        _wire_local_orchestrators(session_manager)
+        auth_manager = AuthManager(repository=InMemoryAuthRepository(), secret="delete-slide-secret")
+        project_manager = ProjectManager(repository=InMemoryProjectRepository())
+
+        with patch("communication.server.DEEPSEEK_API_KEY", "sk-test"), \
+             patch("communication.server.SARVAM_API_KEY", ""), \
+             patch("memory.repository.DATABASE_URL", ""), \
+             patch("multimedia.live_imagery.configured_image_provider", return_value=None):
+            server = start_communication_server(
+                session_manager,
+                host="127.0.0.1",
+                port=18021,
+                block=False,
+                auth_manager=auth_manager,
+                project_manager=project_manager,
+            )
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def req(method, path, body=None, cookie=None):
+                    conn = HTTPConnection("127.0.0.1", 18021, timeout=10)
+                    try:
+                        headers = {}
+                        payload = None
+                        if body is not None:
+                            payload = json.dumps(body).encode("utf-8")
+                            headers["Content-Type"] = "application/json"
+                        if cookie:
+                            headers["Cookie"] = cookie
+                        conn.request(method, path, body=payload, headers=headers)
+                        resp = conn.getresponse()
+                        raw = json.loads(resp.read().decode("utf-8"))
+                        return resp.status, raw, _extract_cookies(resp)
+                    finally:
+                        conn.close()
+
+                st, _, cookies = req("POST", "/auth/signup", {"name": "Naitik", "email": "del@stick.ai", "password": "Password123!"})
+                assert st == 200
+                cookie = f"{SESSION_COOKIE}={cookies[SESSION_COOKIE]}"
+
+                st, created, _ = req("POST", "/projects", {"create_session": True}, cookie=cookie)
+                assert st == 201
+                proj_id = created["project"]["id"]
+                sess_id = created["session_id"]
+
+                # Create 2 slides: Slide 1 (cover -> hero replacement), Slide 2 (new scene)
+                st, _, _ = req("POST", "/transcript", {"session_id": sess_id, "transcript": "Opening overview of clean energy", "is_final": True, "event_id": "d1"}, cookie=cookie)
+                assert st == 200
+                orch = session_manager.get_orchestrator(sess_id)
+                slide_1_id = orch.presentation_state["current_scene"]["id"]
+
+                # Simulate time gap & second slide
+                from time import monotonic
+                orch.presentation_state["current_scene"]["created_at"] = "2020-01-01T00:00:00+00:00"
+                st, _, _ = req("POST", "/transcript", {"session_id": sess_id, "transcript": "Now let us examine the market problem and challenges", "is_final": True, "event_id": "d2"}, cookie=cookie)
+                assert st == 200
+                slide_2_id = orch.presentation_state["current_scene"]["id"]
+                assert slide_2_id != slide_1_id
+                assert len(orch.presentation_state["completed_scenes"]) == 1
+
+                # Create fake PPTX artifact & cached imagery entry
+                orch.presentation_generator.session_artifact_dir.mkdir(parents=True, exist_ok=True)
+                pptx_file = orch.presentation_generator.session_artifact_dir / "presentation.pptx"
+                pptx_file.write_bytes(b"PK\x03\x04fake-pptx")
+                orch.presentation_generator._set(GenerationResult(status="ready", scene_id=slide_2_id, artifact_path=str(pptx_file)))
+                with orch.live_imagery._lock:
+                    orch.live_imagery._paths[slide_1_id] = "fake1.png"
+                    orch.live_imagery._status[slide_1_id] = "ready"
+
+                # Cover & unknown slide rejections
+                st, _, _ = req("POST", "/scene/delete", {"session_id": sess_id, "scene_id": "stick-cover"}, cookie=cookie)
+                assert st == 400
+                st, _, _ = req("POST", "/scene/delete", {"session_id": sess_id, "scene_id": "nonexistent"}, cookie=cookie)
+                assert st == 404
+
+                # Delete completed Slide 1 -> Slide 2 remains and project persists slide_count=1
+                st, del1, _ = req("POST", "/scene/delete", {"session_id": sess_id, "scene_id": slide_1_id}, cookie=cookie)
+                assert st == 200
+                assert del1["deleted"] is True
+                assert del1["remaining_count"] == 1
+                assert slide_1_id not in orch.live_imagery.scene_image_map()
+                assert del1["presentation"]["current_scene"]["id"] == slide_2_id
+                assert del1["presentation"]["completed_scenes"] == []
+
+                st, proj_after_1, _ = req("GET", f"/projects/{proj_id}", cookie=cookie)
+                assert st == 200
+                assert proj_after_1["project"]["slide_count"] == 1
+
+                # Delete active Slide 2 -> deck resets cleanly to Stick cover & clears PPTX artifact
+                st, del2, _ = req("POST", "/scene/delete", {"session_id": sess_id, "scene_id": slide_2_id}, cookie=cookie)
+                assert st == 200
+                assert del2["deleted"] is True
+                assert del2["remaining_count"] == 0
+                assert del2["presentation"]["current_scene"]["component"] == "CoverScene"
+                assert del2["presentation"]["generation"]["status"] == "idle"
+                assert not pptx_file.exists()
+
+                st, proj_after_2, _ = req("GET", f"/projects/{proj_id}", cookie=cookie)
+                assert st == 200
+                assert proj_after_2["project"]["slide_count"] == 0
+            finally:
+                server.shutdown()
+                server.server_close()
+
+
+def test_frontend_exposes_slide_delete_controls():
+    index_html = (Path(__file__).resolve().parents[1] / "communication" / "static" / "index.html").read_text(encoding="utf-8")
+    assert 'id="stage-delete-btn"' in index_html
+    assert "slide-thumb-delete" in index_html
+    assert "confirmAndDeleteSlide" in index_html
+    assert '"/scene/delete"' in index_html
+
+
+def test_frontend_exposes_flow_studio_and_command_dock():
+    static_dir = Path(__file__).resolve().parents[1] / "communication" / "static"
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    login_html = (static_dir / "login.html").read_text(encoding="utf-8")
+
+    # Monochrome Google Flow obsidian/alabaster palettes + black CTAs
+    assert "#000000" in index_html
+    assert "#f6f6f4" in index_html
+    assert "#000000" in login_html
+    assert "#f6f6f4" in login_html
+
+    # Flow Studio workspace elements & slide-over Inspector drawer
+    assert "flow-command-dock" in index_html
+    assert "flow-command-capsule" in index_html
+    assert 'id="director-backdrop"' in index_html
+    assert 'id="director-drawer-btn"' in index_html
+    assert 'id="director-close-btn"' in index_html
+    assert 'id="stage-prev-btn"' in index_html
+    assert 'id="stage-next-btn"' in index_html
+    assert 'id="header-export-btn"' in index_html
+    assert "openDirectorDrawer" in index_html
+    assert "closeDirectorDrawer" in index_html
+    assert 'switchView("projects", true)' in index_html
+
+
+def test_guest_mode_temporary_no_memory_three_export_limit_and_cleanup(tmp_path):
+    from auth import GUEST_COOKIE, GUEST_QUOTA_COOKIE
+    from memory.repository import UnavailableMemoryRepository
+    from multimedia.models import VideoGenerationResult
+    from presentation_generator.models import GenerationResult
+
+    with patch("session_manager.PRESENTATION_ARTIFACT_DIR", tmp_path), \
+         patch("multimedia.workspace.PRESENTATION_ARTIFACT_DIR", tmp_path), \
+         patch("presentation_generator.generator.PRESENTATION_ARTIFACT_DIR", tmp_path), \
+         patch("presentation_generator.scene_images.PRESENTATION_ARTIFACT_DIR", tmp_path):
+        session_manager = SessionManager()
+        _wire_local_orchestrators(session_manager)
+        auth_manager = AuthManager(repository=InMemoryAuthRepository(), secret="guest-limit-secret")
+        project_manager = ProjectManager(repository=InMemoryProjectRepository())
+
+        # Seed a legacy local-user file and an authenticated user's deck, verify scoped cleanup
+        project_manager.create_project(user_id="local-user", title="Stale Guest Deck")
+        keep_auth = project_manager.create_project(user_id="real-auth-user", title="Real Saved Deck")
+        assert len(project_manager.list_projects("local-user")) == 1
+        assert project_manager.delete_user_projects("local-user") == 1
+        assert project_manager.list_projects("local-user") == []
+        assert len(project_manager.list_projects("real-auth-user")) == 1
+        assert project_manager.list_projects("real-auth-user")[0]["id"] == keep_auth["id"]
+
+        with patch("communication.server.DEEPSEEK_API_KEY", "sk-test"), \
+             patch("communication.server.SARVAM_API_KEY", ""), \
+             patch("memory.repository.DATABASE_URL", ""):
+            server = start_communication_server(
+                session_manager,
+                host="127.0.0.1",
+                port=18022,
+                block=False,
+                auth_manager=auth_manager,
+                project_manager=project_manager,
+            )
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                cookie_jar: dict[str, str] = {}
+
+                def req(method, path, body=None, parse_json=True):
+                    conn = HTTPConnection("127.0.0.1", 18022, timeout=8)
+                    headers = {}
+                    payload = None
+                    if body is not None:
+                        payload = json.dumps(body).encode("utf-8")
+                        headers["Content-Type"] = "application/json"
+                    if cookie_jar:
+                        headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookie_jar.items())
+                    conn.request(method, path, body=payload, headers=headers)
+                    resp = conn.getresponse()
+                    raw = resp.read()
+                    for hdr in resp.headers.get_all("Set-Cookie") or []:
+                        jar = SimpleCookie()
+                        jar.load(hdr)
+                        for name, morsel in jar.items():
+                            if morsel["max-age"] == "0" or morsel.value == "":
+                                cookie_jar.pop(name, None)
+                            else:
+                                cookie_jar[name] = morsel.value
+                    parsed = json.loads(raw.decode("utf-8")) if (parse_json and raw) else raw
+                    return resp.status, parsed, resp.headers
+
+                # 1. Enter guest mode -> 3 exports left, memory disabled
+                st, guest_body, _ = req("POST", "/auth/guest", {})
+                assert st == 200
+                assert GUEST_COOKIE in cookie_jar
+                assert guest_body["guest_export_limit"] == 3
+                assert guest_body["guest_exports_remaining"] == 3
+                assert guest_body["memory_enabled"] is False
+
+                st, me_body, _ = req("GET", "/auth/me")
+                assert st == 200
+                assert me_body["memory_enabled"] is False
+                assert me_body["guest_export_limit"] == 3
+                assert me_body["guest_exports_remaining"] == 3
+
+                # 2. Projects memory is disabled in guest mode
+                st, listed, _ = req("GET", "/projects")
+                assert st == 200
+                assert listed["projects"] == []
+                assert listed["memory_enabled"] is False
+
+                st, deny_create, _ = req("POST", "/projects", {"create_session": True})
+                assert st == 403
+                assert deny_create["error"]["code"] == "guest_memory_disabled"
+
+                # 3. Create temporary session -> ephemereal, UnavailableMemoryRepository, never persisted
+                st, sess_body, _ = req("POST", "/session", {"output_language": "en"})
+                assert st == 200
+                sess_id = sess_body["session_id"]
+                assert sess_body["session"]["is_temporary"] is True
+                assert sess_body["memory_enabled"] is False
+
+                sess_obj = session_manager.get(sess_id)
+                orch = session_manager.get_orchestrator(sess_id)
+                assert sess_obj is not None and sess_obj.is_temporary is True
+                assert isinstance(orch.memory_manager.repository, UnavailableMemoryRepository)
+
+                st, tr_res, _ = req(
+                    "POST",
+                    "/transcript",
+                    {
+                        "session_id": sess_id,
+                        "transcript": "Temporary guest pitch that will not persist to memory",
+                        "is_final": True,
+                        "event_id": "guest-tr-1",
+                    },
+                )
+                assert st == 200
+                assert tr_res["scene_updated"] is True
+                assert tr_res["project_id"] is None
+                assert project_manager.list_projects(sess_obj.user_id) == []
+
+                # 4. Enforce 3-export cap across PPTX + MP4 downloads
+                pptx_path = tmp_path / sess_id / "presentation.pptx"
+                mp4_path = tmp_path / sess_id / "presentation.mp4"
+                pptx_path.parent.mkdir(parents=True, exist_ok=True)
+                pptx_path.write_bytes(b"PK\x03\x04guest-pptx")
+                mp4_path.write_bytes(b"ftypmp42-guest")
+                orch.presentation_generator.last_result = GenerationResult(
+                    status="ready",
+                    scene_id=orch.presentation_state["current_scene"]["id"],
+                    artifact_path=str(pptx_path),
+                    message="Ready",
+                )
+                with orch.multimedia_manager._lock:
+                    orch.multimedia_manager.last_result = VideoGenerationResult(
+                        status="ready",
+                        artifact_path=str(mp4_path),
+                        message="Ready",
+                    )
+
+                st1, raw1, hdr1 = req("GET", f"/presentation/download?session_id={sess_id}", parse_json=False)
+                assert st1 == 200 and raw1 == b"PK\x03\x04guest-pptx"
+                assert hdr1.get("X-Guest-Exports-Remaining") == "2"
+                assert GUEST_QUOTA_COOKIE in cookie_jar
+
+                st2, raw2, hdr2 = req("GET", f"/presentation/download?session_id={sess_id}", parse_json=False)
+                assert st2 == 200 and raw2 == b"PK\x03\x04guest-pptx"
+                assert hdr2.get("X-Guest-Exports-Remaining") == "1"
+
+                st3, raw3, hdr3 = req("GET", f"/presentation/video/download?session_id={sess_id}", parse_json=False)
+                assert st3 == 200 and raw3 == b"ftypmp42-guest"
+                assert hdr3.get("X-Guest-Exports-Remaining") == "0"
+
+                # 4th export & video generate blocked cleanly with 403
+                st4, deny4, _ = req("GET", f"/presentation/download?session_id={sess_id}")
+                assert st4 == 403
+                assert deny4["error"]["code"] == "guest_export_limit"
+                assert deny4["guest_exports_remaining"] == 0
+
+                st5, deny_vid, _ = req("POST", "/presentation/video/generate", {"session_id": sess_id})
+                assert st5 == 403
+                assert deny_vid["error"]["code"] == "guest_export_limit"
+
+                # Re-entering guest mode preserves the quota cookie limit
+                st_re, re_guest, _ = req("POST", "/auth/guest", {})
+                assert st_re == 200
+                assert re_guest["guest_exports_remaining"] == 0
+
+                # 5. Temporary guest workspace folder cleans up on disconnect
+                assert (tmp_path / sess_id).is_dir()
+                st_dc, _, _ = req("POST", "/session/disconnect", {"session_id": sess_id})
+                assert st_dc == 200
+                assert not (tmp_path / sess_id).exists()
+
+                # 6. Signing up unlocks full memory and unlimited exports
+                st_up, _, _ = req(
+                    "POST",
+                    "/auth/signup",
+                    {"name": "Upgraded User", "email": "upgrade@stick.ai", "password": "Password123!"},
+                )
+                assert st_up == 200
+                assert GUEST_COOKIE not in cookie_jar
+                assert GUEST_QUOTA_COOKIE not in cookie_jar
+
+                st_me2, me2, _ = req("GET", "/auth/me")
+                assert st_me2 == 200
+                assert me2["memory_enabled"] is True
+                assert me2["guest_export_limit"] is None
+
+                # Frontend also documents guest temporary limit
+                static_dir = Path(__file__).resolve().parents[1] / "communication" / "static"
+                login_html = (static_dir / "login.html").read_text(encoding="utf-8")
+                index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+                assert "Temporary session" in login_html
+                assert "guest_export_limit" in index_html
+                assert "handleExportDownload" in index_html
+            finally:
+                server.shutdown()
+                server.server_close()

@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from presentation_cover import is_cover_scene
+from presentation_cover import COVER_SCENE_ID, create_cover_scene, is_cover_scene
 from tools import SceneDecision
 
 
@@ -110,3 +110,40 @@ def summary_from_state(state: dict) -> dict:
         "current_section": state.get("current_scene", {}).get("content", {}).get("title", ""),
         "completed_sections": [scene.get("content", {}).get("title", "") for scene in state.get("completed_scenes", [])[-6:]],
     }
+
+
+def remove_scene(scene_id: str, state: dict) -> dict | None:
+    """Atomically remove one substantive scene by ID from presentation state."""
+    if not scene_id or scene_id == COVER_SCENE_ID:
+        return None
+    draft = deepcopy(state)
+    completed = [scene for scene in (draft.get("completed_scenes") or []) if not is_cover_scene(scene)]
+    current = draft.get("current_scene")
+    removed = None
+
+    if current and not is_cover_scene(current) and current.get("id") == scene_id:
+        removed = deepcopy(current)
+        if completed:
+            promoted = completed.pop()
+            draft["completed_scenes"] = completed
+            draft["current_scene"] = promoted
+            stage = (promoted.get("content") or {}).get("presentation_stage") or "other"
+            draft.setdefault("metadata", {})["presentation_stage"] = stage
+        else:
+            draft["completed_scenes"] = []
+            draft["current_scene"] = create_cover_scene()
+            draft.setdefault("metadata", {})["presentation_stage"] = "introduction"
+    else:
+        for index, scene in enumerate(completed):
+            if scene.get("id") == scene_id:
+                removed = deepcopy(completed.pop(index))
+                draft["completed_scenes"] = completed
+                break
+
+    if removed is None:
+        return None
+
+    draft.setdefault("metadata", {})["presentation_summary"] = summary_from_state(draft)
+    state.clear()
+    state.update(draft)
+    return removed

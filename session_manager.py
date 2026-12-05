@@ -9,6 +9,8 @@ from pathlib import Path
 from threading import RLock
 
 from config import DATABASE_URL, PRESENTATION_ARTIFACT_DIR
+from memory import MemoryManager
+from memory.repository import UnavailableMemoryRepository
 from multimedia import MultimediaManager
 from multimedia.live_imagery import LiveImageryManager
 from orchestrator import PresentationOrchestrator
@@ -47,24 +49,42 @@ class SessionManager:
         presentation_state: dict | None = None,
         transcript_history: list[str] | None = None,
         source_session_id: str | None = None,
+        is_temporary: bool = False,
     ) -> PresentationSession:
         with self._lock:
             self.cleanup_stale_sessions()
             effective_user = user_id or self.user_id
             session = PresentationSession(
                 user_id=effective_user,
-                project_id=project_id,
+                project_id=None if is_temporary else project_id,
+                is_temporary=bool(is_temporary),
                 transcript_history=list(transcript_history or []),
             )
             self._sessions[session.session_id] = session
             orchestrator = self._build_orchestrator(session)
-            if project_id and getattr(getattr(orchestrator, "memory_manager", None), "scope", None):
+            if session.is_temporary:
+                orchestrator.memory_manager = MemoryManager(
+                    repository=UnavailableMemoryRepository(),
+                    user_id=session.user_id or "guest",
+                    presentation_id="temporary-session",
+                    session_id=session.session_id,
+                )
+            elif (
+                project_id
+                and getattr(getattr(orchestrator, "memory_manager", None), "scope", None)
+            ):
                 orchestrator.memory_manager.scope.presentation_id = project_id
             if presentation_state is not None:
                 orchestrator.presentation_state = deepcopy(presentation_state)
                 self._restore_project_assets(orchestrator, source_session_id)
             self._orchestrators[session.session_id] = orchestrator
-            LOGGER.info("[%s] session created user=%s project=%s", session.session_id, effective_user, project_id or "-")
+            LOGGER.info(
+                "[%s] session created user=%s project=%s temp=%s",
+                session.session_id,
+                effective_user,
+                session.project_id or "-",
+                session.is_temporary,
+            )
             return session
 
     def find_active_session_for_project(self, project_id: str, user_id: str) -> PresentationSession | None:
@@ -155,10 +175,36 @@ class SessionManager:
                 removed += 1
             return removed
 
+    def _cleanup_temporary_workspace(self, session_id: str) -> None:
+        if not session_id or "/" in session_id or "\\" in session_id or ".." in session_id:
+            return
+        try:
+            root = Path(PRESENTATION_ARTIFACT_DIR).resolve()
+            target = (root / session_id).resolve()
+            if target.parent == root and target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+        except Exception as error:
+            LOGGER.warning("[%s] temporary artifact cleanup skipped: %s", session_id, error)
+
+    def cleanup_user_temporary_sessions(self, user_id: str) -> int:
+        if not user_id:
+            return 0
+        with self._lock:
+            targets = [
+                sid for sid, sess in self._sessions.items()
+                if sess.is_temporary and sess.user_id == user_id
+            ]
+            for sid in targets:
+                self._evict_session(sid)
+            return len(targets)
+
     def _evict_session(self, session_id: str) -> None:
+        session = self._sessions.get(session_id)
         orchestrator = self._orchestrators.pop(session_id, None)
         if orchestrator:
             orchestrator.finalize_session()
+        if session and session.is_temporary:
+            self._cleanup_temporary_workspace(session_id)
         self._sessions.pop(session_id, None)
 
     def get(self, session_id: str) -> PresentationSession | None:
@@ -189,6 +235,8 @@ class SessionManager:
             orchestrator = self._orchestrators.get(session_id)
             if orchestrator:
                 orchestrator.finalize_session()
+            if session.is_temporary:
+                self._cleanup_temporary_workspace(session_id)
             LOGGER.info("[%s] session disconnected", session_id)
 
     def complete(self, session_id: str) -> None:
@@ -243,10 +291,21 @@ class SessionManager:
         generator = PresentationGenerator(session_id=session.session_id)
         multimedia = MultimediaManager(session_id=session.session_id)
         live_imagery = LiveImageryManager(session_id=session.session_id)
+        memory_manager = (
+            MemoryManager(
+                repository=UnavailableMemoryRepository(),
+                user_id=session.user_id or "guest",
+                presentation_id="temporary-session",
+                session_id=session.session_id,
+            )
+            if session.is_temporary
+            else None
+        )
         return PresentationOrchestrator(
             session_id=session.session_id,
             user_id=session.user_id or self.user_id,
             presentation_id=session.project_id or self.presentation_id,
+            memory_manager=memory_manager,
             presentation_generator=generator,
             multimedia_manager=multimedia,
             live_imagery_manager=live_imagery,

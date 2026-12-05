@@ -8,7 +8,7 @@ from copy import deepcopy
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Lock, Thread
 from urllib.parse import parse_qs, unquote, urlencode, urlparse
 
 from auth import (
@@ -17,6 +17,7 @@ from auth import (
     AuthValidationError,
     EmailAlreadyExistsError,
     GUEST_COOKIE,
+    GUEST_QUOTA_COOKIE,
     InvalidCredentialsError,
     OAUTH_STATE_COOKIE,
     SESSION_COOKIE,
@@ -30,6 +31,7 @@ from config import (
     FFMPEG_PATH,
     GEMINI_API_KEY,
     GOOGLE_REDIRECT_URI,
+    GUEST_EXPORT_LIMIT,
     HF_TOKEN,
     HF_VIDEO_SPACE,
     POLLINATIONS_API_KEY,
@@ -105,6 +107,8 @@ def make_request_handler(
     """Create a handler with access to the session-scoped presentation pipeline."""
     auth = auth_manager or AuthManager()
     projects = project_manager or ProjectManager()
+    guest_export_lock = Lock()
+    guest_export_counts: dict[str, int] = {}
 
     class CommunicationHandler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -166,6 +170,7 @@ def make_request_handler(
             if path == "/auth/me":
                 payload = auth.status_payload(auth_state)
                 payload["projects_database_backed"] = projects.database_backed
+                payload.update(self._guest_quota_info(auth_state))
                 self.send_json(payload, extra_headers={"Cache-Control": "no-store"})
                 return
 
@@ -215,16 +220,21 @@ def make_request_handler(
                     )
                     return
                 https = self._is_https()
+                if auth_state.get("guest_id"):
+                    session_manager.cleanup_user_temporary_sessions(f"guest:{auth_state['guest_id']}")
                 set_cookies = [
                     auth.format_cookie(SESSION_COOKIE, session_token, max_age=AUTH_SESSION_TTL_DAYS * 86400, secure=https),
                     auth.format_cookie(OAUTH_STATE_COOKIE, "", max_age=0, secure=https),
                     auth.format_cookie(GUEST_COOKIE, "", max_age=0, secure=https),
+                    auth.format_cookie(GUEST_QUOTA_COOKIE, "", max_age=0, secure=https),
                 ]
                 self._send_redirect("/", cookies=set_cookies)
                 return
 
             if path == "/auth/logout":
                 auth.logout(self.headers.get("Cookie"))
+                if auth_state.get("guest_id"):
+                    session_manager.cleanup_user_temporary_sessions(f"guest:{auth_state['guest_id']}")
                 https = self._is_https()
                 self._send_redirect(
                     "/login",
@@ -238,6 +248,15 @@ def make_request_handler(
             if path == "/projects":
                 if not self._require_api_auth(auth_state):
                     return
+                if self._is_guest_mode(auth_state):
+                    payload = {
+                        "projects": [],
+                        "database_backed": projects.database_backed,
+                        "guest_mode": True,
+                    }
+                    payload.update(self._guest_quota_info(auth_state))
+                    self.send_json(payload, extra_headers={"Cache-Control": "no-store"})
+                    return
                 user_id = self._effective_user_id(auth_state)
                 try:
                     listed = projects.list_projects(user_id)
@@ -248,11 +267,15 @@ def make_request_handler(
                 self.send_json({
                     "projects": listed,
                     "database_backed": projects.database_backed,
+                    "memory_enabled": True,
                 }, extra_headers={"Cache-Control": "no-store"})
                 return
 
             if path.startswith("/projects/") and path.count("/") == 2:
                 if not self._require_api_auth(auth_state):
+                    return
+                if self._is_guest_mode(auth_state):
+                    self._reject_guest_memory()
                     return
                 project_id = unquote(path.removeprefix("/projects/").strip("/"))
                 try:
@@ -339,6 +362,9 @@ def make_request_handler(
                 rendered["live_imagery"] = orchestrator.live_imagery.status_summary()
                 rendered["session"] = session_summary(session) if session else {}
                 rendered["project_id"] = session.project_id if session else None
+                quota_info = self._guest_quota_info(auth_state, orchestrator.session_id)
+                rendered["quota"] = quota_info
+                rendered.update(quota_info)
                 self.send_json(rendered)
                 return
 
@@ -353,10 +379,20 @@ def make_request_handler(
                 if not artifact or not Path(artifact).is_file():
                     self.send_json(failure("presentation_generator", "No generated presentation is available"), HTTPStatus.NOT_FOUND)
                     return
+                allowed, quota_info, quota_cookies = self._consume_guest_export(auth_state, orchestrator.session_id)
+                if not allowed:
+                    self._reject_guest_export_limit(quota_info)
+                    return
                 content = Path(artifact).read_bytes()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.presentationml.presentation")
                 self.send_header("Content-Disposition", "attachment; filename=presentation.pptx")
+                self.send_header("Cache-Control", "no-store")
+                if quota_info.get("is_guest"):
+                    self.send_header("X-Guest-Exports-Remaining", str(quota_info["guest_exports_remaining"]))
+                    self.send_header("X-Guest-Exports-Used", str(quota_info["guest_exports_used"]))
+                for cookie in quota_cookies:
+                    self.send_header("Set-Cookie", cookie)
                 self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
                 self.wfile.write(content)
@@ -384,10 +420,20 @@ def make_request_handler(
                 if not artifact or not Path(artifact).is_file():
                     self.send_json(failure("multimedia", "No generated video is available"), HTTPStatus.NOT_FOUND)
                     return
+                allowed, quota_info, quota_cookies = self._consume_guest_export(auth_state, orchestrator.session_id)
+                if not allowed:
+                    self._reject_guest_export_limit(quota_info)
+                    return
                 content = Path(artifact).read_bytes()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "video/mp4")
                 self.send_header("Content-Disposition", "attachment; filename=presentation.mp4")
+                self.send_header("Cache-Control", "no-store")
+                if quota_info.get("is_guest"):
+                    self.send_header("X-Guest-Exports-Remaining", str(quota_info["guest_exports_remaining"]))
+                    self.send_header("X-Guest-Exports-Used", str(quota_info["guest_exports_used"]))
+                for cookie in quota_cookies:
+                    self.send_header("Set-Cookie", cookie)
                 self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
                 self.wfile.write(content)
@@ -439,14 +485,25 @@ def make_request_handler(
                     if auth.auth_required:
                         self.send_json(failure("auth", "Guest access is disabled when authentication is required", retryable=False), HTTPStatus.FORBIDDEN)
                         return
-                    guest_token = auth.create_guest_token()
+                    guest_token = auth.create_guest_token(guest_id=auth_state.get("guest_id"))
+                    resolved_guest = auth.resolve_auth(f"{GUEST_COOKIE}={guest_token}")
+                    guest_state = {
+                        "authenticated": False,
+                        "guest": True,
+                        "guest_id": resolved_guest.get("guest_id"),
+                        "guest_exports_used": auth.parse_guest_quota_cookie(self.headers.get("Cookie")),
+                        "user": None,
+                    }
+                    quota_info = self._guest_quota_info(guest_state)
                     cookie = auth.format_cookie(GUEST_COOKIE, guest_token, max_age=AUTH_SESSION_TTL_DAYS * 86400, secure=self._is_https())
-                    self.send_json({"ok": True, "guest": True, "redirect": "/"}, cookies=[cookie])
+                    self.send_json({"ok": True, "guest": True, "redirect": "/", **quota_info}, cookies=[cookie])
                     return
 
                 if path == "/auth/logout":
                     self._drain_body()
                     auth.logout(self.headers.get("Cookie"))
+                    if auth_state.get("guest_id"):
+                        session_manager.cleanup_user_temporary_sessions(f"guest:{auth_state['guest_id']}")
                     https = self._is_https()
                     self.send_json(
                         {"ok": True, "redirect": "/login"},
@@ -502,9 +559,12 @@ def make_request_handler(
                         self.send_json(failure("auth", "Could not create account right now. Please try again.", retryable=True), HTTPStatus.SERVICE_UNAVAILABLE)
                         return
                     https = self._is_https()
+                    if auth_state.get("guest_id"):
+                        session_manager.cleanup_user_temporary_sessions(f"guest:{auth_state['guest_id']}")
                     cookies = [
                         auth.format_cookie(SESSION_COOKIE, session_token, max_age=AUTH_SESSION_TTL_DAYS * 86400, secure=https),
                         auth.format_cookie(GUEST_COOKIE, "", max_age=0, secure=https),
+                        auth.format_cookie(GUEST_QUOTA_COOKIE, "", max_age=0, secure=https),
                     ]
                     self.send_json({"ok": True, "user": user, "redirect": "/"}, cookies=cookies)
                     return
@@ -526,15 +586,21 @@ def make_request_handler(
                         self.send_json(failure("auth", "Could not sign in right now. Please try again.", retryable=True), HTTPStatus.SERVICE_UNAVAILABLE)
                         return
                     https = self._is_https()
+                    if auth_state.get("guest_id"):
+                        session_manager.cleanup_user_temporary_sessions(f"guest:{auth_state['guest_id']}")
                     cookies = [
                         auth.format_cookie(SESSION_COOKIE, session_token, max_age=AUTH_SESSION_TTL_DAYS * 86400, secure=https),
                         auth.format_cookie(GUEST_COOKIE, "", max_age=0, secure=https),
+                        auth.format_cookie(GUEST_QUOTA_COOKIE, "", max_age=0, secure=https),
                     ]
                     self.send_json({"ok": True, "user": user, "redirect": "/"}, cookies=cookies)
                     return
 
                 if path == "/projects":
                     if not self._require_api_auth(auth_state):
+                        return
+                    if self._is_guest_mode(auth_state):
+                        self._reject_guest_memory()
                         return
                     user_id = self._effective_user_id(auth_state)
                     raw_title = data.get("title")
@@ -577,12 +643,18 @@ def make_request_handler(
                 if path.startswith("/projects/") and path.endswith("/resume"):
                     if not self._require_api_auth(auth_state):
                         return
+                    if self._is_guest_mode(auth_state):
+                        self._reject_guest_memory()
+                        return
                     project_id = unquote(path.removeprefix("/projects/").removesuffix("/resume").strip("/"))
                     self._handle_resume_project(project_id, auth_state)
                     return
 
                 if path.startswith("/projects/") and path.endswith("/update"):
                     if not self._require_api_auth(auth_state):
+                        return
+                    if self._is_guest_mode(auth_state):
+                        self._reject_guest_memory()
                         return
                     project_id = unquote(path.removeprefix("/projects/").removesuffix("/update").strip("/"))
                     self._handle_update_project(project_id, data, auth_state)
@@ -591,6 +663,9 @@ def make_request_handler(
                 if path.startswith("/projects/") and path.endswith("/delete"):
                     if not self._require_api_auth(auth_state):
                         return
+                    if self._is_guest_mode(auth_state):
+                        self._reject_guest_memory()
+                        return
                     project_id = unquote(path.removeprefix("/projects/").removesuffix("/delete").strip("/"))
                     self._handle_delete_project(project_id, auth_state)
                     return
@@ -598,12 +673,16 @@ def make_request_handler(
                 if path == "/session":
                     if not self._require_api_auth(auth_state):
                         return
-                    user_id = auth_state["user"]["id"] if auth_state["authenticated"] else None
+                    is_guest = self._is_guest_mode(auth_state)
                     requested_project_id = data.get("project_id")
                     if requested_project_id:
+                        if is_guest:
+                            self._reject_guest_memory()
+                            return
                         self._handle_resume_project(str(requested_project_id), auth_state)
                         return
-                    session = session_manager.create(user_id=user_id)
+                    user_id = self._effective_user_id(auth_state)
+                    session = session_manager.create(user_id=user_id, is_temporary=is_guest)
                     orchestrator = session_manager.get_orchestrator(session.session_id)
                     output_language = data.get("output_language")
                     if output_language:
@@ -612,11 +691,13 @@ def make_request_handler(
                         orchestrator.presentation_state,
                         session_id=session.session_id,
                     )
+                    quota_info = self._guest_quota_info(auth_state, session.session_id)
                     self.send_json({
                         "session_id": session.session_id,
                         "project_id": session.project_id,
                         "session": session_summary(session),
                         "presentation": presentation,
+                        **quota_info,
                     })
                     return
 
@@ -665,6 +746,57 @@ def make_request_handler(
                     self.send_json(result, HTTPStatus.OK if result.get("success") else HTTPStatus.BAD_REQUEST)
                     return
 
+                if path == "/scene/delete":
+                    if not self._require_api_auth(auth_state):
+                        return
+                    session_id = data.get("session_id")
+                    scene_id = data.get("scene_id")
+                    orchestrator = session_manager.get_orchestrator(session_id) if isinstance(session_id, str) and session_id else None
+                    if not orchestrator:
+                        self.send_json(failure("session", "Unknown session_id"), HTTPStatus.NOT_FOUND)
+                        return
+                    if not isinstance(scene_id, str) or not scene_id.strip():
+                        self.send_json(failure("communication", "scene_id is required", retryable=False), HTTPStatus.BAD_REQUEST)
+                        return
+                    clean_scene_id = scene_id.strip()
+                    if is_cover_scene({"id": clean_scene_id}):
+                        self.send_json(failure("communication", "The cover slide cannot be deleted.", retryable=False), HTTPStatus.BAD_REQUEST)
+                        return
+                    outcome = orchestrator.delete_scene(clean_scene_id)
+                    if not outcome.get("deleted"):
+                        self.send_json(failure("session", outcome.get("reason") or "Slide not found"), HTTPStatus.NOT_FOUND)
+                        return
+                    session = session_manager.get(session_id)
+                    scene_images = orchestrator.live_imagery.scene_image_map()
+                    scene_image_status = orchestrator.live_imagery.scene_status_map()
+                    if session:
+                        session.execution_metadata["_persisted_images"] = sorted(scene_images.keys())
+                        self._persist_session_project(session, orchestrator)
+                    rendered = render_presentation(
+                        orchestrator.presentation_state,
+                        session_id=orchestrator.session_id,
+                        scene_images=scene_images,
+                        scene_image_status=scene_image_status,
+                    )
+                    rendered["generation"] = orchestrator.presentation_generator.status()
+                    rendered["video"] = orchestrator.multimedia_manager.status()
+                    rendered["live_imagery"] = orchestrator.live_imagery.status_summary()
+                    rendered["session"] = session_summary(session) if session else {}
+                    rendered["project_id"] = session.project_id if session else None
+                    quota_info = self._guest_quota_info(auth_state, orchestrator.session_id)
+                    rendered["quota"] = quota_info
+                    rendered.update(quota_info)
+                    self.send_json({
+                        "success": True,
+                        "deleted": True,
+                        "scene_id": clean_scene_id,
+                        "remaining_count": outcome.get("remaining_count", 0),
+                        "project_id": session.project_id if session else None,
+                        "presentation": rendered,
+                        **quota_info,
+                    })
+                    return
+
                 if path == "/presentation/video/generate":
                     if not self._require_api_auth(auth_state):
                         return
@@ -673,6 +805,11 @@ def make_request_handler(
                     if not orchestrator:
                         self.send_json(failure("session", "Unknown session_id"), HTTPStatus.NOT_FOUND)
                         return
+                    if self._is_guest_mode(auth_state):
+                        quota_info = self._guest_quota_info(auth_state, orchestrator.session_id)
+                        if quota_info["guest_exports_remaining"] <= 0:
+                            self._reject_guest_export_limit(quota_info)
+                            return
                     correlation_id = data.get("correlation_id") or f"video-{session_id}"
 
                     def run_video() -> None:
@@ -764,6 +901,10 @@ def make_request_handler(
                 if not self._require_api_auth(auth_state):
                     self._drain_body()
                     return
+                if self._is_guest_mode(auth_state):
+                    self._drain_body()
+                    self._reject_guest_memory()
+                    return
                 data = self.read_json()
                 project_id = unquote(path.removeprefix("/projects/").strip("/"))
                 self._handle_update_project(project_id, data, auth_state)
@@ -781,6 +922,9 @@ def make_request_handler(
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             if not self._require_api_auth(auth_state):
+                return
+            if self._is_guest_mode(auth_state):
+                self._reject_guest_memory()
                 return
             project_id = unquote(path.removeprefix("/projects/").strip("/"))
             self._handle_delete_project(project_id, auth_state)
@@ -885,8 +1029,12 @@ def make_request_handler(
             self.send_json({"ok": True, "deleted": project_id})
 
         def _persist_session_project(self, session, orchestrator) -> None:
+            if getattr(session, "is_temporary", False):
+                return
+            user_id = session.user_id or ""
+            if not user_id or user_id == "local-user" or str(user_id).startswith("guest"):
+                return
             try:
-                user_id = session.user_id or "local-user"
                 scene_images = orchestrator.live_imagery.scene_image_map()
                 scene_image_status = orchestrator.live_imagery.scene_status_map()
                 state = orchestrator.presentation_state
@@ -922,10 +1070,101 @@ def make_request_handler(
                 LOGGER.warning("[%s] project persistence failed; session continues: %s", session.session_id, error)
 
         @staticmethod
+        def _is_guest_mode(auth_state: dict) -> bool:
+            return not bool(auth_state.get("authenticated"))
+
+        @staticmethod
+        def _guest_quota_key(auth_state: dict, session_id: str = "") -> str:
+            guest_id = auth_state.get("guest_id")
+            if guest_id:
+                return f"guest:{guest_id}"
+            if session_id:
+                return f"anon:{session_id}"
+            return "anon:default"
+
+        def _guest_quota_info(self, auth_state: dict, session_id: str = "") -> dict:
+            if not self._is_guest_mode(auth_state):
+                return {
+                    "is_guest": False,
+                    "memory_enabled": True,
+                    "guest_export_limit": None,
+                    "guest_exports_used": 0,
+                    "guest_exports_remaining": None,
+                }
+            key = self._guest_quota_key(auth_state, session_id)
+            cookie_used = int(auth_state.get("guest_exports_used", 0) or 0)
+            with guest_export_lock:
+                server_used = guest_export_counts.get(key, 0)
+                used = max(server_used, cookie_used)
+                if used > server_used:
+                    guest_export_counts[key] = used
+            return {
+                "is_guest": True,
+                "memory_enabled": False,
+                "guest_export_limit": GUEST_EXPORT_LIMIT,
+                "guest_exports_used": used,
+                "guest_exports_remaining": max(0, GUEST_EXPORT_LIMIT - used),
+            }
+
+        def _consume_guest_export(self, auth_state: dict, session_id: str = "") -> tuple[bool, dict, list[str]]:
+            if not self._is_guest_mode(auth_state):
+                return True, self._guest_quota_info(auth_state, session_id), []
+            key = self._guest_quota_key(auth_state, session_id)
+            cookie_used = int(auth_state.get("guest_exports_used", 0) or 0)
+            with guest_export_lock:
+                used = max(guest_export_counts.get(key, 0), cookie_used)
+                if used >= GUEST_EXPORT_LIMIT:
+                    return False, {
+                        "is_guest": True,
+                        "memory_enabled": False,
+                        "guest_export_limit": GUEST_EXPORT_LIMIT,
+                        "guest_exports_used": used,
+                        "guest_exports_remaining": 0,
+                    }, []
+                next_used = used + 1
+                guest_export_counts[key] = next_used
+            quota_cookie = auth.format_cookie(
+                GUEST_QUOTA_COOKIE,
+                auth.create_guest_quota_token(next_used),
+                max_age=AUTH_SESSION_TTL_DAYS * 86400,
+                secure=self._is_https(),
+            )
+            return True, {
+                "is_guest": True,
+                "memory_enabled": False,
+                "guest_export_limit": GUEST_EXPORT_LIMIT,
+                "guest_exports_used": next_used,
+                "guest_exports_remaining": max(0, GUEST_EXPORT_LIMIT - next_used),
+            }, [quota_cookie]
+
+        def _reject_guest_memory(self) -> None:
+            payload = failure(
+                "auth",
+                "Saved projects and memory are disabled in Guest mode. Sign in to save presentations.",
+                retryable=False,
+            )
+            payload["error"]["code"] = "guest_memory_disabled"
+            payload["memory_enabled"] = False
+            self.send_json(payload, HTTPStatus.FORBIDDEN)
+
+        def _reject_guest_export_limit(self, quota_info: dict) -> None:
+            payload = failure(
+                "auth",
+                f"Guest export limit reached ({GUEST_EXPORT_LIMIT}/{GUEST_EXPORT_LIMIT}). Sign in to unlock unlimited exports.",
+                retryable=False,
+            )
+            payload["error"]["code"] = "guest_export_limit"
+            payload.update(quota_info)
+            self.send_json(payload, HTTPStatus.FORBIDDEN)
+
+        @staticmethod
         def _effective_user_id(auth_state: dict) -> str:
             if auth_state["authenticated"] and auth_state.get("user"):
                 return auth_state["user"]["id"]
-            return "local-user"
+            guest_id = auth_state.get("guest_id")
+            if guest_id:
+                return f"guest:{guest_id}"
+            return "guest-temp"
 
         def _is_https(self) -> bool:
             forwarded = (self.headers.get("X-Forwarded-Proto") or "").lower()

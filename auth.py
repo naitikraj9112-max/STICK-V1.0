@@ -37,6 +37,7 @@ LOGGER = logging.getLogger(__name__)
 
 SESSION_COOKIE = "stick_session"
 GUEST_COOKIE = "stick_guest"
+GUEST_QUOTA_COOKIE = "stick_guest_quota"
 OAUTH_STATE_COOKIE = "stick_oauth_state"
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -778,11 +779,29 @@ class AuthManager:
             raise ValueError("Google account email is not verified.")
         return profile
 
-    def create_guest_token(self) -> str:
+    def create_guest_token(self, guest_id: str | None = None) -> str:
         return self._sign_payload({
             "guest": True,
+            "guest_id": guest_id or str(uuid4()),
             "exp": (_utc_now() + timedelta(days=AUTH_SESSION_TTL_DAYS)).timestamp(),
         })
+
+    def create_guest_quota_token(self, exports_used: int) -> str:
+        return self._sign_payload({
+            "exports_used": max(0, int(exports_used)),
+            "exp": (_utc_now() + timedelta(days=AUTH_SESSION_TTL_DAYS)).timestamp(),
+        })
+
+    def parse_guest_quota_cookie(self, cookie_header: str | None) -> int:
+        cookies = self.parse_cookies(cookie_header)
+        quota_token = cookies.get(GUEST_QUOTA_COOKIE, "")
+        payload = self._verify_payload(quota_token) if quota_token else None
+        if not payload:
+            return 0
+        try:
+            return max(0, int(payload.get("exports_used", 0)))
+        except (TypeError, ValueError):
+            return 0
 
     def resolve_auth(self, cookie_header: str | None) -> dict:
         """Resolve current request auth context from cookies without failing."""
@@ -798,6 +817,8 @@ class AuthManager:
                 return {
                     "authenticated": True,
                     "guest": False,
+                    "guest_id": None,
+                    "guest_exports_used": 0,
                     "user": self._public_user(user),
                 }
 
@@ -807,11 +828,15 @@ class AuthManager:
             return {
                 "authenticated": False,
                 "guest": True,
+                "guest_id": str(guest_payload.get("guest_id") or "guest"),
+                "guest_exports_used": self.parse_guest_quota_cookie(cookie_header),
                 "user": None,
             }
         return {
             "authenticated": False,
             "guest": False,
+            "guest_id": None,
+            "guest_exports_used": self.parse_guest_quota_cookie(cookie_header),
             "user": None,
         }
 

@@ -18,11 +18,12 @@ from planner import presenter_planner
 from presentation_generator import PresentationGenerator
 from presentation_generator.scene_images import build_scene_image_map
 from presentation_context import build_presentation_context
+from presentation_cover import is_cover_scene
 from semantic_detector import SemanticDetector
 from session import new_presentation_state
 from realtime_director import normalize_realtime_payload
 from rendering import render_scene
-from state_manager import apply_scene_action
+from state_manager import apply_scene_action, remove_scene
 from tools import SceneDecision
 from reliability import failure, is_retryable
 
@@ -92,6 +93,32 @@ class PresentationOrchestrator:
         """Apply a Realtime stage_scene tool call and return the rendered slide immediately."""
         with self._lock:
             return self._apply_realtime_scene(scene_update, call_id)
+
+    def delete_scene(self, scene_id: str) -> dict:
+        """Delete one slide by ID and resync live imagery and export artifacts."""
+        with self._lock:
+            removed = remove_scene(scene_id, self.presentation_state)
+            if removed is None:
+                return {"success": False, "deleted": False, "reason": "Slide not found."}
+            self.live_imagery.remove_scene(scene_id)
+            remaining_completed = [
+                scene for scene in (self.presentation_state.get("completed_scenes") or [])
+                if not is_cover_scene(scene)
+            ]
+            current = self.presentation_state.get("current_scene")
+            has_current = bool(current) and not is_cover_scene(current)
+            remaining_count = len(remaining_completed) + (1 if has_current else 0)
+            if remaining_count > 0:
+                self._schedule_async_generation("delete_slide", deepcopy(self.presentation_state), f"delete-{scene_id}")
+            else:
+                self.presentation_generator.reset_to_idle()
+            LOGGER.info("[%s] deleted scene=%s remaining=%s", self.session_id, scene_id, remaining_count)
+            return {
+                "success": True,
+                "deleted": True,
+                "scene_id": scene_id,
+                "remaining_count": remaining_count,
+            }
 
     def _apply_realtime_scene(self, scene_update: dict, call_id: str | None) -> dict:
         correlation_id = call_id or str(uuid4())

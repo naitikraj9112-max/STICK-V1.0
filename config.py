@@ -59,3 +59,4 @@ GOOGLE_REDIRECT_URI = (os.getenv("GOOGLE_REDIRECT_URI") or "").strip()
 AUTH_SESSION_SECRET = (os.getenv("AUTH_SESSION_SECRET") or "").strip()
 AUTH_REQUIRED = os.getenv("AUTH_REQUIRED", "false").lower() in {"1", "true", "yes", "on"}
 AUTH_SESSION_TTL_DAYS = max(1, int(os.getenv("AUTH_SESSION_TTL_DAYS", "14")))
+GUEST_EXPORT_LIMIT = max(1, int(os.getenv("GUEST_EXPORT_LIMIT", "3")))
