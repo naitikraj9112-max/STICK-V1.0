@@ -4,6 +4,7 @@ import json
 import unittest
 from http.client import HTTPConnection
 from threading import Thread
+from unittest.mock import patch
 
 from communication.server import start_communication_server
 from critic import CriticDecision
@@ -73,12 +74,21 @@ class LocalhostSpeechTests(unittest.TestCase):
     def setup_class(cls):
         cls.manager = SessionManager()
         _wire_local_session(cls.manager)
+        cls._patches = [
+            patch("communication.server.DEEPSEEK_API_KEY", "sk-test"),
+            patch("communication.server.SARVAM_API_KEY", ""),
+        ]
+        for p in cls._patches:
+            p.start()
         cls.server = start_communication_server(cls.manager, host="127.0.0.1", port=cls.port, block=False)
         Thread(target=cls.server.serve_forever, daemon=True).start()
 
     @classmethod
     def teardown_class(cls):
         cls.server.shutdown()
+        cls.server.server_close()
+        for p in reversed(getattr(cls, "_patches", [])):
+            p.stop()
 
     def _req(self, method, path, body=None):
         conn = HTTPConnection("127.0.0.1", self.port, timeout=8)
@@ -166,5 +176,5 @@ class LocalhostSpeechTests(unittest.TestCase):
         from pathlib import Path
         import re
 
-        html = (Path(__file__).resolve().parents[1] / "communication" / "static" / "index.html").read_text(encoding="utf-8")
+        html = (Path(__file__).resolve().parents[2] / "frontend" / "index.html").read_text(encoding="utf-8")
         assert re.search(r"\b(?:const|let|var)\s+THINKING_MS\s*=", html), "THINKING_MS must be defined in index.html"

@@ -12,7 +12,7 @@ import re
 import secrets
 from threading import Lock
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 from uuid import uuid4
 
 import requests
@@ -26,12 +26,16 @@ from config import (
     AUTH_REQUIRED,
     AUTH_SESSION_SECRET,
     AUTH_SESSION_TTL_DAYS,
+    CORS_ALLOWED_ORIGINS,
+    CROSS_SITE_COOKIES,
     DATABASE_TIMEOUT_SECONDS,
     DATABASE_URL,
+    FRONTEND_URL,
     GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET,
     GOOGLE_REDIRECT_URI,
     PRESENTATION_PORT,
+    PUBLIC_BASE_URL,
 )
 from db_pool import get_postgres_pool
 
@@ -587,6 +591,8 @@ class AuthManager:
 
         raw_secret = (secret or AUTH_SESSION_SECRET or "").strip()
         if not raw_secret:
+            if DATABASE_URL or AUTH_REQUIRED:
+                LOGGER.warning("AUTH_SESSION_SECRET is not set; generating ephemeral secret (sessions/cookies reset on restart).")
             raw_secret = secrets.token_urlsafe(32)
         self._secret = raw_secret.encode("utf-8")
 
@@ -605,9 +611,17 @@ class AuthManager:
     def resolve_redirect_uri(self, host_header: str = "", forwarded_proto: str = "") -> str:
         if GOOGLE_REDIRECT_URI:
             return GOOGLE_REDIRECT_URI
+        if PUBLIC_BASE_URL:
+            return f"{PUBLIC_BASE_URL}/auth/google/callback"
         host = (host_header or "").strip()
         hostname = host.split(":", 1)[0].lower()
-        if host and hostname in {"127.0.0.1", "localhost"}:
+        allowed_hosts = {"127.0.0.1", "localhost"}
+        for origin in (*CORS_ALLOWED_ORIGINS, FRONTEND_URL):
+            if origin:
+                parsed = urlparse(origin)
+                if parsed.hostname:
+                    allowed_hosts.add(parsed.hostname.lower())
+        if host and hostname in allowed_hosts:
             scheme = "https" if forwarded_proto.lower() == "https" else "http"
             return f"{scheme}://{host}/auth/google/callback"
         return f"http://127.0.0.1:{PRESENTATION_PORT}/auth/google/callback"
@@ -645,8 +659,10 @@ class AuthManager:
         return {name: morsel.value for name, morsel in cookie.items()}
 
     def format_cookie(self, name: str, value: str, max_age: int, secure: bool = False) -> str:
-        parts = [f"{name}={value}", "Path=/", "HttpOnly", "SameSite=Lax", f"Max-Age={max_age}"]
-        if secure:
+        cross_site = CROSS_SITE_COOKIES and secure
+        samesite = "None" if cross_site else "Lax"
+        parts = [f"{name}={value}", "Path=/", "HttpOnly", f"SameSite={samesite}", f"Max-Age={max_age}"]
+        if secure or cross_site:
             parts.append("Secure")
         return "; ".join(parts)
 

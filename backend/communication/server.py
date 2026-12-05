@@ -26,9 +26,12 @@ from communication.events import TranscriptEvent
 from communication.sarvam_realtime import SarvamRealtimeBridge
 from config import (
     CF_WORKER_URL,
+    CORS_ALLOWED_ORIGINS,
     DATABASE_URL,
     DEEPSEEK_API_KEY,
     FFMPEG_PATH,
+    FRONTEND_DIR,
+    FRONTEND_URL,
     GEMINI_API_KEY,
     GOOGLE_REDIRECT_URI,
     GUEST_EXPORT_LIMIT,
@@ -36,9 +39,13 @@ from config import (
     HF_VIDEO_SPACE,
     POLLINATIONS_API_KEY,
     PPT_MASTER_ROOT,
+    PRESENTATION_HOST,
     PRESENTATION_PORT,
+    PUBLIC_BASE_URL,
     SARVAM_API_KEY,
+    SARVAM_REALTIME_ENABLED,
     SARVAM_STT_MODEL,
+    SARVAM_STT_WS_PUBLIC_URL,
     VIDEO_ENABLED,
 )
 from db_pool import get_postgres_pool
@@ -54,7 +61,7 @@ from reliability import failure
 from rendering import render_presentation
 from session import session_summary
 
-STATIC_DIR = Path(__file__).with_name("static")
+STATIC_DIR = FRONTEND_DIR
 LOGGER = logging.getLogger(__name__)
 MAX_JSON_BODY_BYTES = 1_048_576
 
@@ -72,7 +79,7 @@ def ppt_master_status() -> str:
 
 def start_communication_server(
     session_manager,
-    host: str = "127.0.0.1",
+    host: str = PRESENTATION_HOST,
     port: int = PRESENTATION_PORT,
     block: bool = True,
     auth_manager: AuthManager | None = None,
@@ -84,7 +91,7 @@ def start_communication_server(
 
     auth = auth_manager or AuthManager()
     projects = project_manager or ProjectManager()
-    realtime_bridge = SarvamRealtimeBridge() if SARVAM_API_KEY else None
+    realtime_bridge = SarvamRealtimeBridge() if (SARVAM_API_KEY and SARVAM_REALTIME_ENABLED) else None
     if realtime_bridge and not realtime_bridge.start():
         realtime_bridge = None
     server = ThreadingHTTPServer(
@@ -134,6 +141,11 @@ def make_request_handler(
                 hf_client_ready = importlib.util.find_spec("gradio_client") is not None
                 hf_configured = bool(HF_TOKEN or HF_VIDEO_SPACE)
                 ffmpeg_ready = bool(resolve_ffmpeg_executable(FFMPEG_PATH))
+                ws_url = (
+                    (SARVAM_STT_WS_PUBLIC_URL or f"ws://127.0.0.1:{realtime_bridge.port}")
+                    if realtime_bridge and realtime_bridge.available
+                    else None
+                )
                 self.send_json({
                     "status": "degraded" if core_degraded else "healthy",
                     "backend": "healthy",
@@ -142,7 +154,7 @@ def make_request_handler(
                     "deepseek_configuration": "healthy" if DEEPSEEK_API_KEY else "unavailable",
                     "speech_recognition": "sarvam-realtime" if realtime_bridge and realtime_bridge.available else "sarvam" if SARVAM_API_KEY else "browser",
                     "speech_recognition_model": SARVAM_STT_MODEL if SARVAM_API_KEY else None,
-                    "speech_recognition_websocket": f"ws://127.0.0.1:{realtime_bridge.port}" if realtime_bridge and realtime_bridge.available else None,
+                    "speech_recognition_websocket": ws_url,
                     "ppt_master": ppt_status,
                     "auth": {
                         "google_configured": auth.google_configured,
@@ -335,6 +347,7 @@ def make_request_handler(
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", mime)
                 self.send_header("Cache-Control", "no-cache")
+                self._write_cors_headers()
                 self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
                 self.wfile.write(content)
@@ -397,19 +410,13 @@ def make_request_handler(
                 if not allowed:
                     self._reject_guest_export_limit(quota_info)
                     return
-                content = Path(artifact).read_bytes()
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.presentationml.presentation")
-                self.send_header("Content-Disposition", "attachment; filename=presentation.pptx")
-                self.send_header("Cache-Control", "no-store")
-                if quota_info.get("is_guest"):
-                    self.send_header("X-Guest-Exports-Remaining", str(quota_info["guest_exports_remaining"]))
-                    self.send_header("X-Guest-Exports-Used", str(quota_info["guest_exports_used"]))
-                for cookie in quota_cookies:
-                    self.send_header("Set-Cookie", cookie)
-                self.send_header("Content-Length", str(len(content)))
-                self.end_headers()
-                self.wfile.write(content)
+                self._send_export_download(
+                    Path(artifact).read_bytes(),
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    "presentation.pptx",
+                    quota_info,
+                    quota_cookies,
+                )
                 return
 
             if path == "/presentation/video/status":
@@ -438,19 +445,30 @@ def make_request_handler(
                 if not allowed:
                     self._reject_guest_export_limit(quota_info)
                     return
-                content = Path(artifact).read_bytes()
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "video/mp4")
-                self.send_header("Content-Disposition", "attachment; filename=presentation.mp4")
-                self.send_header("Cache-Control", "no-store")
-                if quota_info.get("is_guest"):
-                    self.send_header("X-Guest-Exports-Remaining", str(quota_info["guest_exports_remaining"]))
-                    self.send_header("X-Guest-Exports-Used", str(quota_info["guest_exports_used"]))
-                for cookie in quota_cookies:
-                    self.send_header("Set-Cookie", cookie)
-                self.send_header("Content-Length", str(len(content)))
-                self.end_headers()
-                self.wfile.write(content)
+                self._send_export_download(
+                    Path(artifact).read_bytes(),
+                    "video/mp4",
+                    "presentation.mp4",
+                    quota_info,
+                    quota_cookies,
+                )
+                return
+
+            if path == "/manifest.webmanifest":
+                self._send_frontend_asset(
+                    STATIC_DIR / "manifest.webmanifest",
+                    "application/manifest+json; charset=utf-8",
+                    cache_control="public, max-age=3600",
+                )
+                return
+
+            if path == "/sw.js":
+                self._send_frontend_asset(
+                    STATIC_DIR / "sw.js",
+                    "application/javascript; charset=utf-8",
+                    cache_control="no-cache",
+                    extra_headers={"Service-Worker-Allowed": "/"},
+                )
                 return
 
             if path.startswith("/static/"):
@@ -470,14 +488,9 @@ def make_request_handler(
                     ".webp": "image/webp",
                     ".css": "text/css; charset=utf-8",
                     ".js": "application/javascript; charset=utf-8",
+                    ".webmanifest": "application/manifest+json",
                 }.get(asset.suffix.lower(), "application/octet-stream")
-                content = asset.read_bytes()
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", mime)
-                self.send_header("Cache-Control", "public, max-age=3600")
-                self.send_header("Content-Length", str(len(content)))
-                self.end_headers()
-                self.wfile.write(content)
+                self._send_frontend_asset(asset, mime)
                 return
 
             if path != "/":
@@ -979,6 +992,18 @@ def make_request_handler(
             except (ValueError, json.JSONDecodeError):
                 self.send_json(failure("communication", "Request could not be processed", retryable=False), HTTPStatus.BAD_REQUEST)
 
+        def do_OPTIONS(self):
+            self._drain_body()
+            origin = self._cors_origin()
+            self.send_response(HTTPStatus.NO_CONTENT)
+            if origin:
+                self._write_cors_headers(origin)
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+                self.send_header("Access-Control-Max-Age", "600")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def do_DELETE(self):
             self._drain_body()
             parsed = urlparse(self.path)
@@ -1233,9 +1258,27 @@ def make_request_handler(
                 return f"guest:{guest_id}"
             return "guest-temp"
 
+        def _cors_origin(self) -> str:
+            origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+            if not origin:
+                return ""
+            allowed = {item for item in (*CORS_ALLOWED_ORIGINS, FRONTEND_URL) if item}
+            return origin if origin in allowed else ""
+
+        def _write_cors_headers(self, origin: str | None = None) -> None:
+            resolved = origin if origin is not None else self._cors_origin()
+            if resolved:
+                self.send_header("Access-Control-Allow-Origin", resolved)
+                self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Vary", "Origin")
+
         def _is_https(self) -> bool:
             forwarded = (self.headers.get("X-Forwarded-Proto") or "").lower()
-            return forwarded == "https" or GOOGLE_REDIRECT_URI.startswith("https://")
+            return (
+                forwarded == "https"
+                or GOOGLE_REDIRECT_URI.startswith("https://")
+                or PUBLIC_BASE_URL.startswith("https://")
+            )
 
         def _require_api_auth(self, auth_state: dict) -> bool:
             if auth.auth_required and not auth_state["authenticated"]:
@@ -1253,19 +1296,76 @@ def make_request_handler(
                 self.rfile.read(length)
 
         def _send_redirect(self, location: str, cookies: list[str] | None = None) -> None:
+            target = location
+            if FRONTEND_URL and target.startswith("/") and not target.startswith("/auth/"):
+                target = f"{FRONTEND_URL}{target}"
             self.send_response(HTTPStatus.FOUND)
-            self.send_header("Location", location)
+            self.send_header("Location", target)
             self.send_header("Cache-Control", "no-store")
+            self._write_cors_headers()
             for cookie in cookies or []:
                 self.send_header("Set-Cookie", cookie)
             self.send_header("Content-Length", "0")
             self.end_headers()
 
+        def _send_export_download(
+            self,
+            content: bytes,
+            content_type: str,
+            filename: str,
+            quota_info: dict,
+            quota_cookies: list[str],
+        ) -> None:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Disposition", f"attachment; filename={filename}")
+            self.send_header("Cache-Control", "no-store")
+            if quota_info.get("is_guest"):
+                self.send_header("X-Guest-Exports-Remaining", str(quota_info["guest_exports_remaining"]))
+                self.send_header("X-Guest-Exports-Used", str(quota_info["guest_exports_used"]))
+            for cookie in quota_cookies:
+                self.send_header("Set-Cookie", cookie)
+            if self._cors_origin():
+                self._write_cors_headers()
+                self.send_header("Access-Control-Expose-Headers", "X-Guest-Exports-Remaining, X-Guest-Exports-Used")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+
+        def _send_frontend_asset(
+            self,
+            file_path: Path,
+            content_type: str,
+            cache_control: str = "public, max-age=3600",
+            extra_headers: dict | None = None,
+        ) -> None:
+            if not file_path.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            content = file_path.read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", cache_control)
+            self._write_cors_headers()
+            self.send_header("Content-Length", str(len(content)))
+            for key, value in (extra_headers or {}).items():
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(content)
+
         def _send_html(self, file_path: Path) -> None:
+            if not file_path.is_file():
+                if FRONTEND_URL:
+                    suffix = "/login" if file_path.name == "login.html" else "/"
+                    self._send_redirect(f"{FRONTEND_URL}{suffix}")
+                    return
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
             content = file_path.read_text(encoding="utf-8").encode("utf-8")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self._write_cors_headers()
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
@@ -1297,6 +1397,7 @@ def make_request_handler(
             content = json.dumps(data).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
+            self._write_cors_headers()
             for key, value in (extra_headers or {}).items():
                 self.send_header(key, value)
             for cookie in cookies or []:

@@ -26,9 +26,9 @@
 > **Stick is a live presentation engine that builds structured slide decks while you speak.**  
 > No templates to fill in, no timeline to edit first — just talk (or type), and Stick turns your ideas into a visual presentation in real time.
 
-When `SARVAM_API_KEY` is configured, Stick streams microphone audio over a local WebSocket bridge (`communication/sarvam_realtime.py`) to **Sarvam Saaras v4**, displaying live partial transcripts and dispatching each completed utterance (with automatic language detection across English, Hindi, and 20+ Indian languages) to the AI pipeline. Without Sarvam, Stick falls back to browser `SpeechRecognition`, and a text box is always available for manual input.
+When `SARVAM_API_KEY` is configured, Stick streams microphone audio over a local WebSocket bridge (`backend/communication/sarvam_realtime.py`, or HTTPS REST `/speech/transcribe` in single-port cloud deployments) to **Sarvam Saaras v4**, displaying live partial transcripts and dispatching each completed utterance (with automatic language detection across English, Hindi, and 20+ Indian languages) to the AI pipeline. Without Sarvam, Stick falls back to browser `SpeechRecognition`, and a text box is always available for manual input.
 
-A **DeepSeek-powered AI Director** (`semantic_detector.py`, `planner.py`, `critic.py`) evaluates incoming speech, selects the right layout (`hero`, `cards`, `pipeline`, `metric`, `quote`), keeps slides in the speaker's language, generates live visuals (**Pollinations**, **Cloudflare Worker**, or **Gemini**), and exports an editable `.pptx` deck incrementally via **PPT Master**.
+A **DeepSeek-powered AI Director** (`backend/semantic_detector.py`, `backend/planner.py`, `backend/critic.py`) evaluates incoming speech, selects the right layout (`hero`, `cards`, `pipeline`, `metric`, `quote`), keeps slides in the speaker's language, generates live visuals (**Pollinations**, **Cloudflare Worker**, or **Gemini**), and exports an editable `.pptx` deck incrementally via **PPT Master**.
 
 <p align="center">
   <img src="docs/images/live-session-ui.png" alt="Stick live session — on-the-fly presentations with AI Director panel" width="920" />
@@ -217,8 +217,10 @@ python speech_to_presentation.py
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /` | Serves the browser UI (`communication/static/index.html`) or redirects new visitors to `/login` |
-| `GET /login` | Serves the sign-in page (`communication/static/login.html`) with Google OAuth & Guest option |
+| `GET /` | Serves the browser UI (`frontend/index.html`) or redirects new visitors to `/login` |
+| `GET /login` | Serves the sign-in page (`frontend/login.html`) with Google OAuth, Email/Password & Guest option |
+| `GET /manifest.webmanifest` | Serves the PWA web manifest (`frontend/manifest.webmanifest`) |
+| `GET /sw.js` | Serves the static asset service worker (`frontend/sw.js`) |
 | `GET /auth/google/login` | Starts the Google OAuth 2.0 PKCE + CSRF state redirect |
 | `GET /auth/google/callback` | Completes Google OAuth login, persists user/session in Neon, and sets `HttpOnly` cookie |
 | `GET /auth/me` | Returns current user profile and auth/database readiness |
@@ -230,6 +232,9 @@ python speech_to_presentation.py
 | `POST /session/disconnect` | Marks a session disconnected and clears session working memory |
 | `POST /transcript` | Submits a final transcript snapshot (with optional detected `language`) to the orchestrator |
 | `POST /scene` | Applies a direct `stage_scene` update payload |
+| `POST /scene/delete` | Deletes one non-cover slide and updates state/exports |
+| `GET /templates` | Lists curated Flow templates and accent swatches |
+| `POST /presentation/theme` | Applies a deck template/mode/accent across the presentation |
 | `POST /speech/transcribe` | Transcribes an audio clip via Sarvam REST STT |
 | `GET /presentation?session_id=` | Returns current/completed scenes, generation status, and live imagery status |
 | `GET /presentation/media?session_id=&scene_id=` | Serves generated slide visuals |
@@ -244,53 +249,56 @@ python speech_to_presentation.py
 
 ```text
 STICK/
-├── communication/
-│   ├── static/                   # Browser UI (index.html, stick-logo.svg, welcome-cover.svg)
-│   ├── events.py                 # TranscriptEvent dataclass
-│   ├── sarvam_realtime.py        # Local WebSocket bridge to Sarvam Saaras v4 streaming
-│   └── server.py                 # HTTP server and REST endpoints
-├── presentation_generator/
-│   ├── export_scene.py           # Scene enrichment & retry compaction
-│   ├── generator.py              # Debounced PPTX generation lifecycle
-│   ├── models.py                 # GenerationResult & visual strategy helpers
-│   ├── ppt_master_adapter.py     # PPT Master SVG validation & PPTX export adapter
-│   ├── scene_images.py           # Scene image resolution for export
-│   ├── slide_paths.py            # Slide file naming helpers
-│   ├── svg_templates.py          # Kind-specific SVG slide templates
-│   └── visual_strategy.py        # Layout & visual importance planner
-├── multimedia/
-│   ├── providers/                # Pollinations, Cloudflare Worker, Gemini, Sarvam STT/TTS, Edge TTS
-│   ├── live_imagery.py           # Non-blocking per-slide AI image generation
-│   ├── manager.py                # Video pipeline orchestration
-│   ├── composer.py               # Slide + audio timeline composition
-│   └── video_renderer.py         # FFmpeg MP4 export
-├── memory/                       # Neon PostgreSQL repository, retrieval, and memory extraction
-├── tests/                        # Unit & integration tests (pytest)
-├── docs/                         # Architecture documentation & README image assets
-├── ingestion.py                  # Main application entrypoint
-├── orchestrator.py               # Session-scoped transcript -> scene pipeline
-├── semantic_detector.py          # DeepSeek semantic gate
-├── planner.py                    # DeepSeek scene planner
-├── critic.py                     # DeepSeek scene critic
-├── realtime_director.py          # Scene normalization and dwell guards
-├── state_manager.py              # Atomic presentation state transitions
-├── rendering.py                  # Frontend render-model builder
-├── speech_to_presentation.py     # CLI speech chunk runner
-├── config.py                     # Environment configuration loader
+├── frontend/                     # Static browser UI & PWA assets
+│   ├── index.html                # Main Flow Studio UI & live 16:9 stage
+│   ├── login.html                # Landing, Google OAuth, Email & Guest sign-in
+│   ├── config.js                 # Optional cross-origin API base configuration
+│   ├── manifest.webmanifest      # PWA manifest
+│   ├── sw.js                     # Static asset service worker
+│   ├── vercel.json.example       # Split-deploy Vercel rewrite proxy template
+│   ├── icons/                    # PWA app icons
+│   ├── stick-logo.svg
+│   └── welcome-cover.svg
+├── backend/                      # Python HTTP server, AI Director, & tests
+│   ├── communication/
+│   │   ├── events.py             # TranscriptEvent dataclass
+│   │   ├── sarvam_realtime.py    # WebSocket bridge to Sarvam Saaras v4 streaming
+│   │   └── server.py             # HTTP server, CORS, auth, and REST endpoints
+│   ├── presentation_generator/   # SVG templates, PPT Master adapter, PPTX export
+│   ├── multimedia/               # Live imagery, TTS, and FFmpeg MP4 rendering
+│   ├── memory/                   # Neon PostgreSQL repository & retrieval
+│   ├── tests/                    # Unit & integration tests (pytest)
+│   ├── auth.py                   # Google OAuth, email/password, & guest quota
+│   ├── config.py                 # Environment configuration loader
+│   ├── db_pool.py                # Shared Neon/PostgreSQL connection pool
+│   ├── ingestion.py              # Backend server entrypoint
+│   ├── orchestrator.py           # Session-scoped transcript -> scene pipeline
+│   ├── presentation_themes.py    # Curated deck templates & accent palettes
+│   ├── projects.py               # Saved projects persistence & thumbnails
+│   ├── rendering.py              # Frontend render-model builder
+│   ├── requirements.txt          # Python dependencies
+│   └── ...
+├── docs/                         # Architecture documentation & README assets
+├── ingestion.py                  # Root launcher delegating to backend/ingestion.py
+├── speech_to_presentation.py     # Root CLI launcher delegating to backend/
+├── requirements.txt              # Includes -r backend/requirements.txt
+├── pytest.ini                    # Configures pythonpath = backend & testpaths
+├── Dockerfile                    # Production container build (Python + FFmpeg)
+├── .dockerignore
+├── Procfile                      # PaaS web process (python ingestion.py)
 ├── .env.example                  # Sample environment variables template
-├── .gitignore                    # Ignores .env, caches, artifacts, and runtime media
-└── requirements.txt              # Python dependencies
+└── .gitignore
 ```
 
 ---
 
 ## Verification
 
-Run the automated test suite and syntax checks:
+Run the automated test suite and syntax checks from the repository root:
 
 ```bash
-python -m pytest tests/ -v
-python -m py_compile *.py communication/*.py memory/*.py presentation_generator/*.py multimedia/*.py multimedia/providers/*.py
+python -m pytest -v
+python -m py_compile ingestion.py speech_to_presentation.py backend/*.py backend/communication/*.py backend/memory/*.py backend/presentation_generator/*.py backend/multimedia/*.py backend/multimedia/providers/*.py
 ```
 
 Additional standalone demo scripts are included at the repository root (`demo_reliability.py`, `demo_memory.py`, `demo_presentation_intelligence.py`, `demo_presentation_generation.py`, `demo_end_to_end.py`, `demo_realtime_director.py`, `demo_visual_composition.py`, `demo_real_ppt_master.py`, `demo_multimedia.py`, `demo_video_pipeline.py`).

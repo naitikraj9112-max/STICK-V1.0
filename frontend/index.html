@@ -7,6 +7,8 @@
   <meta name="description" content="Stick — Speak to build your presentation.">
   <title>Stick — Speak to build your deck</title>
   <link rel="icon" href="/static/stick-logo.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <script src="/static/config.js"></script>
   <script>
     (() => {
       try {
@@ -7638,6 +7640,10 @@
       wrap.append(Object.assign(document.createElement("p"), { className: "quote-text scene-title", textContent: props.title || props.primary_idea || "Quote" }));
       if (props.subtitle) wrap.append(Object.assign(document.createElement("p"), { className: "quote-attrib scene-subtitle", textContent: `— ${props.subtitle}` }));
       return wrapSceneLayout(props, wrap);
+    }
+
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
+      navigator.serviceWorker.register("/sw.js").catch(() => { });
     }
   </script>
 </body>

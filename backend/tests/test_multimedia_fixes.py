@@ -21,7 +21,9 @@ def test_multimedia_status_reports_pollinations_and_renderer():
     with TemporaryDirectory() as tmpdir, \
          patch("multimedia.manager.POLLINATIONS_API_KEY", "sk_pol"), \
          patch("multimedia.manager.CF_WORKER_URL", ""), \
-         patch("multimedia.manager.GEMINI_API_KEY", ""):
+         patch("multimedia.manager.GEMINI_API_KEY", ""), \
+         patch("multimedia.providers.image_factory.POLLINATIONS_API_KEY", "sk_pol"), \
+         patch("multimedia.providers.image_factory.CF_WORKER_URL", ""):
         manager = MultimediaManager("test-pol", artifact_dir=Path(tmpdir))
         status = manager.status()
         assert status["image_provider"] == "pollinations"

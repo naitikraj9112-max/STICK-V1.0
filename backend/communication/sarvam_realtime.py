@@ -9,15 +9,24 @@ from sarvamai import AsyncSarvamAI, RealtimeAudioInput, RealtimeEnd
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
-from config import SARVAM_API_KEY, SARVAM_STT_MODEL, SARVAM_STT_WS_PORT, PRESENTATION_PORT
+from config import (
+    CORS_ALLOWED_ORIGINS,
+    FRONTEND_URL,
+    PRESENTATION_PORT,
+    PUBLIC_BASE_URL,
+    SARVAM_API_KEY,
+    SARVAM_STT_MODEL,
+    SARVAM_STT_WS_HOST,
+    SARVAM_STT_WS_PORT,
+)
 
 LOGGER = logging.getLogger(__name__)
 
 
 class SarvamRealtimeBridge:
-    """Proxy local browser PCM streams to Sarvam without exposing its API key."""
+    """Proxy browser PCM streams to Sarvam without exposing its API key."""
 
-    def __init__(self, host: str = "127.0.0.1", port: int = SARVAM_STT_WS_PORT):
+    def __init__(self, host: str = SARVAM_STT_WS_HOST, port: int = SARVAM_STT_WS_PORT):
         self.host = host
         self.port = port
         self._loop = None
@@ -64,14 +73,18 @@ class SarvamRealtimeBridge:
         asyncio.set_event_loop(self._loop)
         try:
             async def bind_server():
+                allowed_origins = [
+                    f"http://127.0.0.1:{PRESENTATION_PORT}",
+                    f"http://localhost:{PRESENTATION_PORT}",
+                ]
+                for origin in (*CORS_ALLOWED_ORIGINS, FRONTEND_URL, PUBLIC_BASE_URL):
+                    if origin and origin not in allowed_origins:
+                        allowed_origins.append(origin)
                 return await serve(
                     self._handle_client,
                     self.host,
                     self.port,
-                    origins=[
-                        f"http://127.0.0.1:{PRESENTATION_PORT}",
-                        f"http://localhost:{PRESENTATION_PORT}",
-                    ],
+                    origins=allowed_origins,
                     max_size=32_768,
                     ping_interval=20,
                     ping_timeout=20,

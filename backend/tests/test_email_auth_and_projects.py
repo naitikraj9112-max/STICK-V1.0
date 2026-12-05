@@ -432,7 +432,7 @@ def test_projects_require_auth_when_auth_required_enabled():
 
 
 def test_frontend_glasshour_themes_webgl_and_auth_elements():
-    static_dir = Path(__file__).resolve().parents[1] / "communication" / "static"
+    static_dir = Path(__file__).resolve().parents[2] / "frontend"
     login_html = (static_dir / "login.html").read_text(encoding="utf-8")
     index_html = (static_dir / "index.html").read_text(encoding="utf-8")
 
@@ -718,7 +718,7 @@ def test_delete_slide_updates_state_exports_and_saved_project(tmp_path):
 
 
 def test_frontend_exposes_slide_delete_controls():
-    index_html = (Path(__file__).resolve().parents[1] / "communication" / "static" / "index.html").read_text(encoding="utf-8")
+    index_html = (Path(__file__).resolve().parents[2] / "frontend" / "index.html").read_text(encoding="utf-8")
     assert 'id="stage-delete-btn"' in index_html
     assert "slide-thumb-delete" in index_html
     assert "confirmAndDeleteSlide" in index_html
@@ -726,7 +726,7 @@ def test_frontend_exposes_slide_delete_controls():
 
 
 def test_frontend_exposes_flow_studio_and_command_dock():
-    static_dir = Path(__file__).resolve().parents[1] / "communication" / "static"
+    static_dir = Path(__file__).resolve().parents[2] / "frontend"
     index_html = (static_dir / "index.html").read_text(encoding="utf-8")
     login_html = (static_dir / "login.html").read_text(encoding="utf-8")
 
@@ -933,7 +933,7 @@ def test_guest_mode_temporary_no_memory_three_export_limit_and_cleanup(tmp_path)
                 assert me2["guest_export_limit"] is None
 
                 # Frontend also documents guest temporary limit
-                static_dir = Path(__file__).resolve().parents[1] / "communication" / "static"
+                static_dir = Path(__file__).resolve().parents[2] / "frontend"
                 login_html = (static_dir / "login.html").read_text(encoding="utf-8")
                 index_html = (static_dir / "index.html").read_text(encoding="utf-8")
                 assert "Temporary session" in login_html
@@ -970,7 +970,7 @@ def test_db_pool_reuses_connections_across_threads_and_flow_fonts():
     # Sequential HTTP request threads reuse the single pooled connection
     assert len(opened) == 1
 
-    static_dir = Path(__file__).resolve().parents[1] / "communication" / "static"
+    static_dir = Path(__file__).resolve().parents[2] / "frontend"
     for filename in ("login.html", "index.html"):
         html = (static_dir / filename).read_text(encoding="utf-8")
         assert "Plus Jakarta Sans" in html
@@ -1136,7 +1136,7 @@ def test_templates_presets_svg_export_and_live_theme_switching(tmp_path):
             server.shutdown()
             server.server_close()
 
-    static_dir = Path(__file__).resolve().parents[1] / "communication" / "static"
+    static_dir = Path(__file__).resolve().parents[2] / "frontend"
     index_html = (static_dir / "index.html").read_text(encoding="utf-8")
     for marker in (
         'id="template-modal"',
@@ -1151,3 +1151,81 @@ def test_templates_presets_svg_export_and_live_theme_switching(tmp_path):
         "Studio Minimal",
     ):
         assert marker in index_html
+
+
+def test_separated_frontend_pwa_assets_cors_and_deployment_config():
+    import config as cfg
+    from communication import server as srv
+
+    assert cfg.FRONTEND_DIR == cfg.ROOT_DIR / "frontend"
+    assert cfg.PRESENTATION_ARTIFACT_DIR == cfg.ROOT_DIR / "artifacts"
+    assert (cfg.FRONTEND_DIR / "manifest.webmanifest").is_file()
+    assert (cfg.FRONTEND_DIR / "sw.js").is_file()
+    assert (cfg.FRONTEND_DIR / "config.js").is_file()
+    assert (cfg.FRONTEND_DIR / "icons" / "stick-logo.svg").is_file()
+
+    auth_mgr = AuthManager(repository=InMemoryAuthRepository(), secret="deploy-test-secret")
+    with patch("auth.GOOGLE_REDIRECT_URI", ""), \
+         patch("auth.PUBLIC_BASE_URL", "https://stick.example.com"):
+        assert auth_mgr.resolve_redirect_uri("evil.example") == "https://stick.example.com/auth/google/callback"
+
+    with patch("auth.GOOGLE_REDIRECT_URI", ""), \
+         patch("auth.PUBLIC_BASE_URL", ""), \
+         patch("auth.CORS_ALLOWED_ORIGINS", ("https://app.stick.example",)):
+        assert auth_mgr.resolve_redirect_uri("app.stick.example", "https") == "https://app.stick.example/auth/google/callback"
+        assert auth_mgr.resolve_redirect_uri("evil.example", "https") == f"http://127.0.0.1:{cfg.PRESENTATION_PORT}/auth/google/callback"
+
+    mgr = SessionManager()
+    _wire_local_orchestrators(mgr)
+    proj_mgr = ProjectManager(repository=InMemoryProjectRepository())
+    port = 18098
+    with patch("communication.server.DEEPSEEK_API_KEY", "sk-test"), \
+         patch("communication.server.SARVAM_API_KEY", ""), \
+         patch("communication.server.CORS_ALLOWED_ORIGINS", ("https://stick-ui.vercel.app",)), \
+         patch("memory.repository.DATABASE_URL", ""):
+        server = srv.start_communication_server(
+            mgr,
+            host="127.0.0.1",
+            port=port,
+            block=False,
+            auth_manager=auth_mgr,
+            project_manager=proj_mgr,
+        )
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            conn = HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", "/manifest.webmanifest")
+            r_man = conn.getresponse()
+            manifest_body = r_man.read().decode("utf-8")
+            assert r_man.status == 200
+            assert "application/manifest+json" in (r_man.getheader("Content-Type") or "")
+            assert json.loads(manifest_body)["short_name"] == "Stick"
+
+            conn.request("GET", "/sw.js")
+            r_sw = conn.getresponse()
+            sw_body = r_sw.read().decode("utf-8")
+            assert r_sw.status == 200
+            assert r_sw.getheader("Service-Worker-Allowed") == "/"
+            assert "PRECACHE_ASSETS" in sw_body
+
+            conn.request("GET", "/static/icons/stick-logo.svg")
+            r_icon = conn.getresponse()
+            r_icon.read()
+            assert r_icon.status == 200
+
+            conn.request("OPTIONS", "/templates", headers={"Origin": "https://stick-ui.vercel.app"})
+            r_opt = conn.getresponse()
+            r_opt.read()
+            assert r_opt.status == 204
+            assert r_opt.getheader("Access-Control-Allow-Origin") == "https://stick-ui.vercel.app"
+            assert r_opt.getheader("Access-Control-Allow-Credentials") == "true"
+
+            conn.request("GET", "/health?quick=1", headers={"Origin": "https://stick-ui.vercel.app"})
+            r_health = conn.getresponse()
+            r_health.read()
+            assert r_health.status == 200
+            assert r_health.getheader("Access-Control-Allow-Origin") == "https://stick-ui.vercel.app"
+            conn.close()
+        finally:
+            server.shutdown()
+            server.server_close()

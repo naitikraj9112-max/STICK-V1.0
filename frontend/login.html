@@ -8,6 +8,8 @@
     content="Stick — Speak to build live 16:9 presentations, AI visuals, and editable PowerPoint decks.">
   <title>Stick — Live Voice to PowerPoint</title>
   <link rel="icon" href="/static/stick-logo.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <script src="/static/config.js"></script>
   <script>
     (() => {
       try {
@@ -1564,7 +1566,11 @@
       });
     }
 
-    callbackUrl.textContent = `${window.location.origin}/auth/google/callback`;
+    const apiBase = String(window.STICK_API_BASE || "").replace(/\/+$/, "");
+    if (apiBase && googleBtn) {
+      googleBtn.href = `${apiBase}/auth/google/login`;
+    }
+    callbackUrl.textContent = `${apiBase || window.location.origin}/auth/google/callback`;
 
     fetch("/auth/me")
       .then(r => r.json())

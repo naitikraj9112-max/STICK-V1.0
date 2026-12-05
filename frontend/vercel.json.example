@@ -1,0 +1,19 @@
+{
+  "rewrites": [
+    { "source": "/static/(.*)", "destination": "/$1" },
+    { "source": "/login", "destination": "/login.html" },
+    { "source": "/auth/(.*)", "destination": "https://YOUR_BACKEND_HOST/auth/$1" },
+    { "source": "/projects", "destination": "https://YOUR_BACKEND_HOST/projects" },
+    { "source": "/projects/(.*)", "destination": "https://YOUR_BACKEND_HOST/projects/$1" },
+    { "source": "/session", "destination": "https://YOUR_BACKEND_HOST/session" },
+    { "source": "/session/(.*)", "destination": "https://YOUR_BACKEND_HOST/session/$1" },
+    { "source": "/transcript", "destination": "https://YOUR_BACKEND_HOST/transcript" },
+    { "source": "/scene", "destination": "https://YOUR_BACKEND_HOST/scene" },
+    { "source": "/scene/(.*)", "destination": "https://YOUR_BACKEND_HOST/scene/$1" },
+    { "source": "/templates", "destination": "https://YOUR_BACKEND_HOST/templates" },
+    { "source": "/presentation", "destination": "https://YOUR_BACKEND_HOST/presentation" },
+    { "source": "/presentation/(.*)", "destination": "https://YOUR_BACKEND_HOST/presentation/$1" },
+    { "source": "/speech/(.*)", "destination": "https://YOUR_BACKEND_HOST/speech/$1" },
+    { "source": "/health", "destination": "https://YOUR_BACKEND_HOST/health" }
+  ]
+}
