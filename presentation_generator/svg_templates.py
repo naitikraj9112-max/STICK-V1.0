@@ -8,6 +8,7 @@ from pathlib import Path
 
 from iconography import ACCENT_COLORS, DEFAULT_ACCENT
 from presentation_generator.export_scene import STAGE_SECTION_LABEL
+from presentation_themes import normalize_theme
 
 CANVAS = "0 0 1280 720"
 FONT = "Arial, Helvetica, sans-serif"
@@ -37,17 +38,50 @@ THEMES = {
 }
 
 
-def accent_hex(token: str) -> str:
-    return ACCENT_COLORS.get(token or DEFAULT_ACCENT, ACCENT_COLORS[DEFAULT_ACCENT])
+def accent_hex(token: str, mode: str = "light") -> str:
+    clean = str(token or DEFAULT_ACCENT).strip().lower()
+    if clean == "noir":
+        return "#F8FAFC" if mode == "dark" else "#111827"
+    return ACCENT_COLORS.get(clean, ACCENT_COLORS[DEFAULT_ACCENT])
 
 
 def _theme_palette(scene: dict, content: dict) -> dict[str, str]:
-    raw_theme = scene.get("theme") or content.get("theme") or "light"
+    raw_theme = scene.get("theme") or content.get("deck_theme") or content.get("theme") or "light"
     if isinstance(raw_theme, dict):
-        mode = str(raw_theme.get("mode") or raw_theme.get("name") or "light").lower()
-    else:
-        mode = str(raw_theme).lower()
-    return THEMES["dark"] if mode == "dark" else THEMES["light"]
+        if raw_theme.get("colors") and raw_theme.get("mode"):
+            mode = "dark" if str(raw_theme.get("mode")).lower() == "dark" else "light"
+            palette = {**THEMES[mode], **{k: str(v) for k, v in raw_theme["colors"].items() if isinstance(v, str)}}
+            accent = str(raw_theme.get("accent") or "").strip().lower()
+            palette["mode"] = mode
+            if accent:
+                palette["accent"] = accent
+                palette["accent_hex"] = str(raw_theme.get("accent_hex") or accent_hex(accent, mode))
+            return palette
+        normalized = normalize_theme(raw_theme)
+        mode = normalized["mode"]
+        palette = {**THEMES[mode], **normalized["colors"]}
+        palette["mode"] = mode
+        palette["accent"] = normalized["accent"]
+        palette["accent_hex"] = normalized["accent_hex"]
+        return palette
+    mode = str(raw_theme).strip().lower()
+    if mode in {"light", "dark"}:
+        return {**THEMES[mode], "mode": mode}
+    normalized = normalize_theme(mode)
+    resolved_mode = normalized["mode"]
+    return {
+        **THEMES[resolved_mode],
+        **normalized["colors"],
+        "mode": resolved_mode,
+        "accent": normalized["accent"],
+        "accent_hex": normalized["accent_hex"],
+    }
+
+
+def _effective_accent_hex(content: dict, accent: str, palette: dict[str, str]) -> str:
+    if palette.get("accent_hex"):
+        return palette["accent_hex"]
+    return accent_hex(content.get("accent", accent), palette.get("mode", "light"))
 
 
 def _esc(text: str) -> str:
@@ -140,8 +174,10 @@ def _slide_filename(index: int, scene: dict) -> str:
     return f"{index:02d}_{role}_{stage}.svg"
 
 
-def _chrome(content: dict, scene: dict, accent: str) -> tuple[str, str]:
-    color = accent_hex(content.get("accent", accent))
+def _chrome(content: dict, scene: dict, accent: str, palette: dict[str, str] | None = None) -> tuple[str, str]:
+    active_palette = palette or _theme_palette(scene, content)
+    color = _effective_accent_hex(content, accent, active_palette)
+    subtle = active_palette.get("muted", SUBTLE)
     index = scene.get("slide_index", 1)
     total = scene.get("slide_total", index)
     stage = scene.get("presentation_stage", "other")
@@ -149,8 +185,8 @@ def _chrome(content: dict, scene: dict, accent: str) -> tuple[str, str]:
     top = f'<rect x="0" y="0" width="1280" height="4" fill="{color}"/>'
     footer = (
         f'<g id="footer" data-pptx-bounds="96 656 1088 40">'
-        f'<text x="96" y="682" font-family="{FONT}" font-size="14" fill="{SUBTLE}">{section.upper()}</text>'
-        f'<text x="1184" y="682" text-anchor="end" font-family="{FONT}" font-size="14" fill="{SUBTLE}">{index} / {total}</text>'
+        f'<text x="96" y="682" font-family="{FONT}" font-size="14" fill="{subtle}">{section.upper()}</text>'
+        f'<text x="1184" y="682" text-anchor="end" font-family="{FONT}" font-size="14" fill="{subtle}">{index} / {total}</text>'
         f'</g>'
     )
     return top, footer
@@ -161,7 +197,7 @@ def _hero_header_left(content: dict, accent: str, palette: dict[str, str]) -> st
     eyebrow = _esc(content.get("eyebrow") or "")
     raw_title = _words(content.get("title", "Untitled"), 8)
     raw_subtitle = _words(content.get("subtitle", ""), 22)
-    color = accent_hex(content.get("accent", accent))
+    color = _effective_accent_hex(content, accent, palette)
     title_size = _fit_title_size(raw_title, max_width=560)
     max_title_chars = max(14, int(560 / max(title_size * 0.56, 1)))
     title_lines = _wrap_lines(raw_title, max_title_chars, 2) or ["Untitled"]
@@ -191,7 +227,7 @@ def _header_compact(content: dict, accent: str, palette: dict[str, str], max_wid
     eyebrow = _esc(content.get("eyebrow") or "")
     raw_title = _words(content.get("title", "Untitled"), 10)
     raw_subtitle = _words(content.get("subtitle", ""), 24)
-    color = accent_hex(content.get("accent", accent))
+    color = _effective_accent_hex(content, accent, palette)
     title_size = _fit_title_size(raw_title, max_width=max_width - 96, max_size=40, min_size=22)
     title = _esc(raw_title)
     eyebrow_svg = (
@@ -212,7 +248,7 @@ def _header_compact(content: dict, accent: str, palette: dict[str, str], max_wid
 
 
 def _cards_block_full_width(content: dict, accent: str, palette: dict[str, str]) -> str:
-    color = accent_hex(content.get("accent", accent))
+    color = _effective_accent_hex(content, accent, palette)
     items = content.get("card_items") or [{"title": c, "body": "", "icon": "•"} for c in content.get("cards", [])]
     parts = []
     cols = 2 if len(items) <= 4 else 3
@@ -242,7 +278,7 @@ def _cards_block_full_width(content: dict, accent: str, palette: dict[str, str])
 
 
 def _cards_block_with_small_visual(content: dict, accent: str, palette: dict[str, str]) -> str:
-    color = accent_hex(content.get("accent", accent))
+    color = _effective_accent_hex(content, accent, palette)
     items = content.get("card_items") or [{"title": c, "body": "", "icon": "•"} for c in content.get("cards", [])]
     parts = []
     for index, card in enumerate(items[:3]):
@@ -267,7 +303,7 @@ def _cards_block_with_small_visual(content: dict, accent: str, palette: dict[str
 
 
 def _architecture_diagram_block(content: dict, accent: str, palette: dict[str, str]) -> str:
-    color = accent_hex(content.get("accent", accent))
+    color = _effective_accent_hex(content, accent, palette)
     items = content.get("card_items") or []
     labels = [item.get("title", "") for item in items[:6] if item.get("title")]
     if not labels:
@@ -295,7 +331,8 @@ def _architecture_diagram_block(content: dict, accent: str, palette: dict[str, s
 
 
 def _pipeline_horizontal_block(content: dict, accent: str, palette: dict[str, str]) -> str:
-    color = accent_hex(content.get("accent", accent))
+    color = _effective_accent_hex(content, accent, palette)
+    dot_text_fill = "#090A0D" if (palette.get("mode") == "dark" and color.upper() in {"#F8FAFC", "#FFFFFF"}) else "#FFFFFF"
     items = content.get("card_items") or [{"title": c, "body": "", "icon": "arrow-right"} for c in content.get("cards", [])]
     if not items:
         items = [{"title": "Input"}, {"title": "Plan"}, {"title": "Build"}, {"title": "Export"}]
@@ -319,7 +356,7 @@ def _pipeline_horizontal_block(content: dict, accent: str, palette: dict[str, st
         parts.append(
             f'<g id="pipe-{index + 1}" data-pptx-bounds="{cx - 80} {y - 36} 160 150">'
             f'<circle cx="{cx}" cy="{y}" r="34" fill="{color}"/>'
-            f'<text x="{cx}" y="{y + 6}" text-anchor="middle" font-family="{FONT}" font-size="14" font-weight="700" fill="#FFFFFF">{index + 1}</text>'
+            f'<text x="{cx}" y="{y + 6}" text-anchor="middle" font-family="{FONT}" font-size="14" font-weight="700" fill="{dot_text_fill}">{index + 1}</text>'
             f'{title_svg}{body_svg}'
             f'</g>'
         )
@@ -331,7 +368,7 @@ def _pipeline_horizontal_block(content: dict, accent: str, palette: dict[str, st
 
 
 def _metrics_dashboard_block(content: dict, accent: str, palette: dict[str, str]) -> str:
-    color = accent_hex(content.get("accent", accent))
+    color = _effective_accent_hex(content, accent, palette)
     metrics = content.get("metrics") or [{"value": "—", "label": "METRIC"}]
     parts = []
     count = min(len(metrics), 4)
@@ -352,7 +389,7 @@ def _metrics_dashboard_block(content: dict, accent: str, palette: dict[str, str]
 
 
 def _quote_typography_block(content: dict, accent: str, palette: dict[str, str]) -> str:
-    color = accent_hex(content.get("accent", accent))
+    color = _effective_accent_hex(content, accent, palette)
     quote_text = _words(content.get("title") or content.get("primary_idea") or "", 20)
     attribution = _esc(_words(content.get("subtitle") or "", 10))
     quote_lines = _wrap_lines(quote_text, 34, 3) or ["Quote"]
@@ -378,7 +415,7 @@ def _hero_focus_copy(content: dict, accent: str, palette: dict[str, str]) -> str
     eyebrow = _esc(content.get("eyebrow") or "")
     raw_title = _words(content.get("title", "Untitled"), 8)
     raw_subtitle = _words(content.get("subtitle", ""), 22)
-    color = accent_hex(content.get("accent", accent))
+    color = _effective_accent_hex(content, accent, palette)
     title_size = _fit_title_size(raw_title, max_width=1020, max_size=44, min_size=26)
     eyebrow_svg = (
         f'<text x="96" y="536" font-family="{FONT}" font-size="14" font-weight="600" fill="{color}" letter-spacing="2">{eyebrow.upper()}</text>'
@@ -397,7 +434,7 @@ def _hero_focus_copy(content: dict, accent: str, palette: dict[str, str]) -> str
 
 
 def _visual_placeholder(bounds, accent: str, palette: dict[str, str]) -> str:
-    color = accent_hex(accent)
+    color = palette.get("accent_hex") or accent_hex(accent, palette.get("mode", "light"))
     return (
         f'<g id="visual-placeholder" data-pptx-bounds="{bounds.x} {bounds.y} {bounds.width} {bounds.height}">'
         f'<rect x="{bounds.x}" y="{bounds.y}" width="{bounds.width}" height="{bounds.height}" rx="16" fill="{palette["placeholder_bg"]}" stroke="{palette["placeholder_border"]}" stroke-width="2"/>'
@@ -437,9 +474,9 @@ def build_scene_svg(scene: dict, background_image: Path | str | None = None) -> 
 
     content = scene.get("content", {})
     palette = _theme_palette(scene, content)
-    accent = content.get("accent", DEFAULT_ACCENT)
+    accent = palette.get("accent") or content.get("accent", DEFAULT_ACCENT)
     page_role = _page_role(scene)
-    chrome_top, chrome_footer = _chrome(content, scene, accent)
+    chrome_top, chrome_footer = _chrome(content, scene, accent, palette)
     plan = resolve_visual_plan(scene)
     clip_id = f"clip-{_esc(scene.get('id', 'slide')).replace(' ', '')[:20]}"
 

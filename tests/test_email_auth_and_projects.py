@@ -942,3 +942,212 @@ def test_guest_mode_temporary_no_memory_three_export_limit_and_cleanup(tmp_path)
             finally:
                 server.shutdown()
                 server.server_close()
+
+
+def test_db_pool_reuses_connections_across_threads_and_flow_fonts():
+    from db_pool import PostgresConnectionPool
+
+    opened = []
+
+    class FakeConn:
+        closed = False
+        broken = False
+        autocommit = True
+
+        def close(self):
+            self.closed = True
+
+    pool = PostgresConnectionPool("postgresql://fake/test", max_size=4)
+    with patch.object(pool, "_open_conn", side_effect=lambda: opened.append(1) or FakeConn()):
+        for _ in range(5):
+            def _worker():
+                pool.run_with_conn(lambda _conn: True)
+
+            t = Thread(target=_worker)
+            t.start()
+            t.join()
+
+    # Sequential HTTP request threads reuse the single pooled connection
+    assert len(opened) == 1
+
+    static_dir = Path(__file__).resolve().parents[1] / "communication" / "static"
+    for filename in ("login.html", "index.html"):
+        html = (static_dir / filename).read_text(encoding="utf-8")
+        assert "Plus Jakarta Sans" in html
+        assert "Space Grotesk" not in html
+
+
+def test_templates_presets_svg_export_and_live_theme_switching(tmp_path):
+    from PIL import Image
+    from communication import server as srv
+    from multimedia.composer import VideoComposer
+    from multimedia.workspace import MediaWorkspace
+    from presentation_generator.export_scene import enrich_scenes_for_export
+    from presentation_generator.svg_templates import build_scene_svg
+    from presentation_themes import list_accent_swatches, list_template_presets, normalize_theme
+    from session import new_presentation_state
+    from session_manager import SessionManager
+
+    presets = {item["id"]: item for item in list_template_presets()}
+    for expected_id in ("student", "hackathon", "pitch", "research", "minimal"):
+        assert expected_id in presets
+        assert presets[expected_id]["recommended_for"].startswith("Recommended")
+    swatches = {s["id"] for s in list_accent_swatches()}
+    assert {"emerald", "sky", "violet", "indigo", "ember", "noir"}.issubset(swatches)
+
+    hackathon = normalize_theme({"template_id": "hackathon"})
+    assert hackathon["mode"] == "dark"
+    assert hackathon["accent"] == "sky"
+    assert hackathon["colors"]["bg"] == "#070B14"
+
+    state = new_presentation_state()
+    state["theme"] = hackathon
+    scene = {
+        "id": "scene-1",
+        "presentation_stage": "solution",
+        "kind": "pipeline",
+        "slide_index": 1,
+        "slide_total": 1,
+        "content": {
+            "eyebrow": "Architecture",
+            "title": "Edge Inference Pipeline",
+            "subtitle": "Real-time multimodal deck builder.",
+            "cards": ["Ingest", "Plan", "Render"],
+            "card_items": [{"title": "Ingest"}, {"title": "Plan"}, {"title": "Render"}],
+            "accent": "sky",
+        },
+    }
+    state["current_scene"] = scene
+    enriched = enrich_scenes_for_export(state)
+    assert enriched[0]["theme"]["template_id"] == "hackathon"
+    svg_hack = build_scene_svg(enriched[0])
+    assert 'fill="#070B14"' in svg_hack
+    assert 'fill="#38BDF8"' in svg_hack
+
+    noir_dark = normalize_theme({"template_id": "minimal", "mode": "dark", "accent": "noir"})
+    state["theme"] = noir_dark
+    enriched_noir = enrich_scenes_for_export(state)
+    svg_noir = build_scene_svg(enriched_noir[0])
+    assert 'fill="#090A0D"' in svg_noir
+    assert 'fill="#F8FAFC"' in svg_noir
+
+    composer = VideoComposer(MediaWorkspace("tpl-test", artifact_dir=tmp_path))
+    png_out = tmp_path / "hack_frame.png"
+    rendered_path = composer._render_pil_slide(png_out, enriched[0])
+    assert Path(rendered_path).is_file()
+    with Image.open(rendered_path) as img:
+        assert img.getpixel((0, 0)) == (56, 189, 248)
+        assert img.getpixel((20, 20)) == (7, 11, 20)
+
+    port = 18099
+    with patch("session_manager.PRESENTATION_ARTIFACT_DIR", tmp_path), \
+         patch("multimedia.workspace.PRESENTATION_ARTIFACT_DIR", tmp_path), \
+         patch("presentation_generator.generator.PRESENTATION_ARTIFACT_DIR", tmp_path), \
+         patch("presentation_generator.scene_images.PRESENTATION_ARTIFACT_DIR", tmp_path), \
+         patch("communication.server.DEEPSEEK_API_KEY", "sk-test"), \
+         patch("communication.server.SARVAM_API_KEY", ""), \
+         patch("memory.repository.DATABASE_URL", ""):
+        mgr = SessionManager()
+        _wire_local_orchestrators(mgr)
+        auth_mgr = AuthManager(repository=InMemoryAuthRepository(), secret="template-test-secret")
+        proj_mgr = ProjectManager(repository=InMemoryProjectRepository())
+        server = srv.start_communication_server(
+            mgr,
+            host="127.0.0.1",
+            port=port,
+            block=False,
+            auth_manager=auth_mgr,
+            project_manager=proj_mgr,
+        )
+        Thread(target=server.serve_forever, daemon=True).start()
+        cookie_jar = {}
+        try:
+            def req(method, path, body=None):
+                conn = HTTPConnection("127.0.0.1", port, timeout=10)
+                headers = {}
+                if cookie_jar:
+                    headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookie_jar.items())
+                payload = None
+                if body is not None:
+                    headers["Content-Type"] = "application/json"
+                    payload = json.dumps(body).encode("utf-8")
+                conn.request(method, path, body=payload, headers=headers)
+                resp = conn.getresponse()
+                raw = resp.read().decode("utf-8")
+                for hdr in resp.headers.get_all("Set-Cookie") or []:
+                    jar = SimpleCookie()
+                    jar.load(hdr)
+                    for cname, morsel in jar.items():
+                        if morsel["max-age"] == "0" or morsel.value == "":
+                            cookie_jar.pop(cname, None)
+                        else:
+                            cookie_jar[cname] = morsel.value
+                conn.close()
+                return resp.status, (json.loads(raw) if raw else {})
+
+            st, _ = req("POST", "/auth/signup", {
+                "name": "Template Tester",
+                "email": "templates@stick.ai",
+                "password": "Password123!",
+            })
+            assert st == 200
+
+            st_t, tpl_data = req("GET", "/templates")
+            assert st_t == 200
+            assert len(tpl_data["templates"]) == 5
+            assert len(tpl_data["accents"]) >= 6
+
+            st_c, created = req("POST", "/projects", {
+                "title": "Hackathon Demo",
+                "output_language": "en",
+                "create_session": True,
+                "theme": {"template_id": "hackathon", "mode": "dark", "accent": "sky"},
+            })
+            assert st_c == 201
+            sess_id = created["session_id"]
+            proj_id = created["project"]["id"]
+            assert created["presentation"]["theme"]["template_id"] == "hackathon"
+
+            st_s, tr_out = req("POST", "/transcript", {
+                "session_id": sess_id,
+                "transcript": "Our edge latency engine cuts inference latency in half.",
+                "is_final": True,
+                "event_id": "tpl-tr-1",
+            })
+            assert st_s == 200
+            assert tr_out["scene_updated"] is True
+
+            st_th, updated = req("POST", "/presentation/theme", {
+                "session_id": sess_id,
+                "theme": {"template_id": "student", "mode": "light", "accent": "emerald"},
+            })
+            assert st_th == 200
+            assert updated["theme"]["template_id"] == "student"
+            assert updated["theme"]["mode"] == "light"
+            assert updated["theme"]["accent"] == "emerald"
+            assert updated["presentation"]["current_scene"]["props"]["accent"] == "emerald"
+            assert updated["presentation"]["current_scene"]["props"]["deck_theme"]["template_id"] == "student"
+
+            st_res, resumed = req("POST", f"/projects/{proj_id}/resume", {})
+            assert st_res == 200
+            assert resumed["presentation"]["theme"]["template_id"] == "student"
+            assert resumed["presentation"]["theme"]["accent"] == "emerald"
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    static_dir = Path(__file__).resolve().parents[1] / "communication" / "static"
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    for marker in (
+        'id="template-modal"',
+        'id="header-template-btn"',
+        'id="director-template-btn"',
+        "openTemplateModal",
+        "applyDeckTheme",
+        "Student & Academic",
+        "Hackathon Ready",
+        "Startup Pitch",
+        "Research & Technical",
+        "Studio Minimal",
+    ):
+        assert marker in index_html

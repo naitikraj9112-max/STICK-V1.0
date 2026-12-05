@@ -2,6 +2,7 @@
 
 
 from presentation_cover import is_cover_scene
+from presentation_themes import normalize_theme
 
 
 def scenes_for_export(state: dict) -> list[dict]:
@@ -40,6 +41,8 @@ def enrich_scenes_for_export(state: dict) -> list[dict]:
     scenes = scenes_for_export(state)
     metadata = state.get("metadata") or {}
     fallback_stage = metadata.get("presentation_stage", "other")
+    raw_theme = state.get("theme") or {}
+    deck_theme = normalize_theme(raw_theme) if raw_theme else None
     total = len(scenes)
     enriched = []
     for index, scene in enumerate(scenes, start=1):
@@ -47,14 +50,19 @@ def enrich_scenes_for_export(state: dict) -> list[dict]:
         stage = content.get("presentation_stage") or scene.get("presentation_stage") or fallback_stage
         if not content.get("eyebrow"):
             content["eyebrow"] = STAGE_SECTION_LABEL.get(stage, "Section")
-        enriched.append({
+        if deck_theme and deck_theme.get("accent"):
+            content["accent"] = deck_theme["accent"]
+        entry = {
             **scene,
             "content": content,
             "presentation_stage": stage,
             "page_role": STAGE_PAGE_ROLE.get(stage, "content"),
             "slide_index": index,
             "slide_total": total,
-        })
+        }
+        if deck_theme and "theme" not in scene:
+            entry["theme"] = deck_theme
+        enriched.append(entry)
     return enriched
 
 

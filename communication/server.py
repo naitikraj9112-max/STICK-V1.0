@@ -41,10 +41,12 @@ from config import (
     SARVAM_STT_MODEL,
     VIDEO_ENABLED,
 )
+from db_pool import get_postgres_pool
 from multimedia.providers.sarvam_stt import transcribe_audio
 from multimedia.video_renderer import resolve_ffmpeg_executable
 from presentation_context import normalize_output_language
 from presentation_cover import is_cover_scene
+from presentation_themes import list_accent_swatches, list_template_presets, normalize_theme
 from presentation_generator.ppt_master_adapter import PptMasterAdapter
 from presentation_generator.scene_images import resolve_scene_image_path
 from projects import ProjectManager
@@ -89,9 +91,12 @@ def start_communication_server(
         (host, port),
         make_request_handler(session_manager, realtime_bridge, auth, projects),
     )
+    server.daemon_threads = True
     server.sarvam_realtime_bridge = realtime_bridge
     server.auth_manager = auth
     server.project_manager = projects
+    if DATABASE_URL:
+        Thread(target=lambda: get_postgres_pool(DATABASE_URL).warm(), daemon=True).start()
     LOGGER.info("Presentation server listening on http://%s:%s", host, port)
     if block:
         server.serve_forever()
@@ -333,6 +338,15 @@ def make_request_handler(
                 self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
                 self.wfile.write(content)
+                return
+
+            if path == "/templates":
+                if not self._require_api_auth(auth_state):
+                    return
+                self.send_json({
+                    "templates": list_template_presets(),
+                    "accents": list_accent_swatches(),
+                }, extra_headers={"Cache-Control": "public, max-age=300"})
                 return
 
             if path == "/presentation":
@@ -607,29 +621,38 @@ def make_request_handler(
                     title = raw_title.strip() if isinstance(raw_title, str) else ""
                     raw_lang = data.get("output_language")
                     output_language = normalize_output_language(raw_lang) if isinstance(raw_lang, str) and raw_lang.strip() else "en"
+                    raw_theme = data.get("theme")
+                    theme_dict = normalize_theme(raw_theme) if raw_theme else None
                     create_live = data.get("create_session", True) is not False
+                    if not create_live:
+                        initial_state = new_presentation_state()
+                        if theme_dict:
+                            initial_state["theme"] = theme_dict
+                        project = projects.create_project(
+                            user_id=user_id,
+                            title=title or None,
+                            output_language=output_language,
+                            presentation_state=initial_state,
+                        )
+                        self.send_json({"project": project}, HTTPStatus.CREATED)
+                        return
+                    session = session_manager.create(user_id=user_id, is_temporary=False)
+                    orchestrator = session_manager.get_orchestrator(session.session_id)
+                    if output_language:
+                        orchestrator.presentation_state.setdefault("metadata", {})["output_language"] = output_language
+                    if theme_dict:
+                        orchestrator.presentation_state["theme"] = theme_dict
                     project = projects.create_project(
                         user_id=user_id,
                         title=title or None,
                         output_language=output_language,
-                    )
-                    if not create_live:
-                        self.send_json({"project": project}, HTTPStatus.CREATED)
-                        return
-                    session = session_manager.create(
-                        user_id=user_id,
-                        project_id=project["id"],
-                        presentation_state=project["presentation_state"],
-                        transcript_history=project["transcript_history"],
-                    )
-                    orchestrator = session_manager.get_orchestrator(session.session_id)
-                    project = projects.save_progress(
-                        project["id"],
-                        user_id,
-                        orchestrator.presentation_state,
+                        presentation_state=orchestrator.presentation_state,
                         transcript_history=session.transcript_history,
                         session_id=session.session_id,
-                    ) or project
+                    )
+                    session.project_id = project["id"]
+                    if getattr(getattr(orchestrator, "memory_manager", None), "scope", None):
+                        orchestrator.memory_manager.scope.presentation_id = project["id"]
                     presentation = render_presentation(orchestrator.presentation_state, session_id=session.session_id)
                     presentation["project_id"] = project["id"]
                     self.send_json({
@@ -687,6 +710,9 @@ def make_request_handler(
                     output_language = data.get("output_language")
                     if output_language:
                         orchestrator.presentation_state.setdefault("metadata", {})["output_language"] = normalize_output_language(output_language)
+                    raw_theme = data.get("theme")
+                    if raw_theme:
+                        orchestrator.presentation_state["theme"] = normalize_theme(raw_theme)
                     presentation = render_presentation(
                         orchestrator.presentation_state,
                         session_id=session.session_id,
@@ -791,6 +817,46 @@ def make_request_handler(
                         "deleted": True,
                         "scene_id": clean_scene_id,
                         "remaining_count": outcome.get("remaining_count", 0),
+                        "project_id": session.project_id if session else None,
+                        "presentation": rendered,
+                        **quota_info,
+                    })
+                    return
+
+                if path == "/presentation/theme":
+                    if not self._require_api_auth(auth_state):
+                        return
+                    session_id = data.get("session_id")
+                    orchestrator = session_manager.get_orchestrator(session_id) if session_id else None
+                    if not orchestrator:
+                        self.send_json(failure("session", "Unknown or missing session_id"), HTTPStatus.NOT_FOUND)
+                        return
+                    raw_theme = data.get("theme") if "theme" in data else {
+                        k: data[k] for k in ("template_id", "template", "mode", "accent") if k in data
+                    }
+                    applied = orchestrator.apply_theme(raw_theme)
+                    session = session_manager.get(session_id)
+                    if session:
+                        self._persist_session_project(session, orchestrator)
+                    scene_images = orchestrator.live_imagery.scene_image_map()
+                    scene_image_status = orchestrator.live_imagery.scene_status_map()
+                    rendered = render_presentation(
+                        orchestrator.presentation_state,
+                        session_id=orchestrator.session_id,
+                        scene_images=scene_images,
+                        scene_image_status=scene_image_status,
+                    )
+                    rendered["generation"] = orchestrator.presentation_generator.status()
+                    rendered["video"] = orchestrator.multimedia_manager.status()
+                    rendered["live_imagery"] = orchestrator.live_imagery.status_summary()
+                    rendered["session"] = session_summary(session) if session else {}
+                    rendered["project_id"] = session.project_id if session else None
+                    quota_info = self._guest_quota_info(auth_state, orchestrator.session_id)
+                    rendered["quota"] = quota_info
+                    rendered.update(quota_info)
+                    self.send_json({
+                        "success": True,
+                        "theme": applied,
                         "project_id": session.project_id if session else None,
                         "presentation": rendered,
                         **quota_info,
@@ -956,6 +1022,7 @@ def make_request_handler(
                 session_id=session.session_id,
                 scene_images=scene_images,
                 scene_image_status=scene_image_status,
+                existing_record=project,
             ) or project
             rendered = render_presentation(
                 orchestrator.presentation_state,

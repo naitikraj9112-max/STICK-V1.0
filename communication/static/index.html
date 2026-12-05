@@ -23,7 +23,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Space+Grotesk:wght@500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&family=Roboto+Mono:wght@400;500&display=swap"
     rel="stylesheet">
   <script src="https://unpkg.com/lucide@0.563.0/dist/umd/lucide.min.js"></script>
   <style>
@@ -33,9 +33,9 @@
       --sky: #38bdf8;
       --violet: #818cf8;
       --mint: #34d399;
-      --font-display: "Space Grotesk", "DM Sans", "Helvetica Neue", Arial, sans-serif;
-      --font-ui: "DM Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
-      --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", ui-monospace, monospace;
+      --font-display: "Google Sans", "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+      --font-ui: "Google Sans Text", "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, monospace;
       --s1: 4px;
       --s2: 8px;
       --s3: 12px;
@@ -43,7 +43,7 @@
       --s5: 24px;
       --s6: 32px;
       --s7: 48px;
-      --r-sm: 8px;
+      --r-sm: 10px;
       --r-md: 14px;
       --r-lg: 20px;
       --r-full: 999px;
@@ -62,15 +62,15 @@
       --canvas: #eeeeea;
       --bg-base: var(--paper);
       --bg-elevated: rgba(255, 255, 255, 0.94);
-      --bg-surface: rgba(15, 17, 21, 0.045);
-      --bg-hover: rgba(15, 17, 21, 0.085);
-      --bg-inset: rgba(15, 17, 21, 0.035);
+      --bg-surface: rgba(15, 17, 21, 0.04);
+      --bg-hover: rgba(15, 17, 21, 0.08);
+      --bg-inset: rgba(15, 17, 21, 0.03);
       --glass-blur: blur(24px) saturate(160%);
       --glass-shadow: 0 20px 54px rgba(15, 17, 21, 0.08);
       --glass-highlight: rgba(255, 255, 255, 0.94);
-      --border: rgba(15, 17, 21, 0.10);
-      --border-hover: rgba(15, 17, 21, 0.20);
-      --border-strong: rgba(15, 17, 21, 0.22);
+      --border: rgba(15, 17, 21, 0.085);
+      --border-hover: rgba(15, 17, 21, 0.18);
+      --border-strong: rgba(15, 17, 21, 0.20);
       --text-primary: #0f1115;
       --text-secondary: #434750;
       --text-muted: #6b7280;
@@ -91,24 +91,24 @@
 
     html[data-theme="dark"] {
       color-scheme: dark;
-      --ink: #ffffff;
+      --ink: rgba(255, 255, 255, 0.94);
       --paper: #000000;
-      --panel: rgba(20, 21, 24, 0.84);
-      --canvas: #0c0d10;
+      --panel: rgba(18, 19, 23, 0.84);
+      --canvas: #0b0c0f;
       --bg-base: var(--paper);
-      --bg-elevated: rgba(24, 25, 29, 0.94);
-      --bg-surface: rgba(255, 255, 255, 0.06);
-      --bg-hover: rgba(255, 255, 255, 0.11);
-      --bg-inset: rgba(255, 255, 255, 0.03);
+      --bg-elevated: rgba(22, 23, 28, 0.94);
+      --bg-surface: rgba(255, 255, 255, 0.05);
+      --bg-hover: rgba(255, 255, 255, 0.095);
+      --bg-inset: rgba(255, 255, 255, 0.025);
       --glass-blur: blur(26px) saturate(165%);
-      --glass-shadow: 0 28px 72px rgba(0, 0, 0, 0.68);
-      --glass-highlight: rgba(255, 255, 255, 0.10);
-      --border: rgba(255, 255, 255, 0.10);
-      --border-hover: rgba(255, 255, 255, 0.22);
-      --border-strong: rgba(255, 255, 255, 0.24);
-      --text-primary: #ffffff;
-      --text-secondary: #d4d7de;
-      --text-muted: #8b919e;
+      --glass-shadow: 0 28px 72px rgba(0, 0, 0, 0.70);
+      --glass-highlight: rgba(255, 255, 255, 0.08);
+      --border: rgba(255, 255, 255, 0.085);
+      --border-hover: rgba(255, 255, 255, 0.20);
+      --border-strong: rgba(255, 255, 255, 0.20);
+      --text-primary: rgba(255, 255, 255, 0.94);
+      --text-secondary: rgba(255, 255, 255, 0.64);
+      --text-muted: rgba(255, 255, 255, 0.44);
       --muted: #8b919e;
       --lime: #ffffff;
       --success: #34d399;
@@ -142,7 +142,10 @@
       font-family: var(--font-ui);
       font-size: 14px;
       line-height: 1.5;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
       overflow-x: hidden;
       transition: background 280ms ease, color 280ms ease;
     }
@@ -625,19 +628,18 @@
       display: block;
       font-family: var(--font-display);
       font-size: 15px;
-      font-weight: 700;
-      letter-spacing: -0.03em;
+      font-weight: 600;
+      letter-spacing: -0.02em;
     }
 
     .brand-text small {
       display: block;
-      margin-top: 1px;
+      margin-top: 0;
       color: var(--text-muted);
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+      font-family: var(--font-ui);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
     }
 
     @media (max-width: 640px) {
@@ -653,16 +655,15 @@
     .status-pill {
       display: inline-flex;
       align-items: center;
-      gap: var(--s2);
-      padding: 6px 12px;
+      gap: 7px;
+      padding: 5px 12px;
       border: 1px solid var(--border);
       border-radius: var(--r-full);
       background: var(--bg-surface);
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
+      font-family: var(--font-ui);
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
       white-space: nowrap;
     }
 
@@ -854,12 +855,12 @@
       align-items: center;
       gap: 6px;
       min-height: 34px;
-      padding: 0 10px;
-      border-radius: var(--r-sm);
+      padding: 0 11px;
+      border-radius: var(--r-full);
       border: 1px solid var(--border);
       background: var(--bg-surface);
       font-size: 11.5px;
-      font-weight: 600;
+      font-weight: 500;
       transition: background var(--transition), border-color var(--transition);
     }
 
@@ -878,12 +879,12 @@
       display: inline-flex;
       align-items: center;
       min-height: 34px;
-      padding: 0 10px;
+      padding: 0 12px;
       border: 1px solid var(--border);
-      border-radius: var(--r-sm);
+      border-radius: var(--r-full);
       background: var(--bg-surface);
       font-size: 11.5px;
-      font-weight: 600;
+      font-weight: 500;
       transition: background var(--transition);
     }
 
@@ -902,15 +903,14 @@
       align-items: center;
       gap: var(--s2);
       min-height: 34px;
-      padding: 0 var(--s3);
-      border-radius: var(--r-sm);
+      padding: 0 14px;
+      border-radius: var(--r-full);
       border: 1px solid var(--btn-primary-border);
       background: var(--btn-primary-bg);
       color: var(--btn-primary-fg);
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-      text-transform: uppercase;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
       transition: transform var(--transition), background var(--transition), opacity var(--transition);
     }
 
@@ -955,13 +955,13 @@
       align-items: center;
       gap: 6px;
       min-height: 34px;
-      padding: 0 var(--s3);
-      border-radius: var(--r-sm);
+      padding: 0 12px;
+      border-radius: var(--r-full);
       border: 1px solid var(--border);
       background: var(--bg-surface);
       color: var(--text-primary);
       font-size: 11.5px;
-      font-weight: 700;
+      font-weight: 500;
       transition: all var(--transition);
     }
 
@@ -1081,14 +1081,14 @@
       gap: 8px;
       flex-shrink: 0;
       max-width: 210px;
-      min-height: 30px;
-      padding: 0 10px;
-      border-radius: var(--r-sm);
+      min-height: 29px;
+      padding: 0 12px;
+      border-radius: var(--r-full);
       border: 1px solid transparent;
       background: transparent;
       color: var(--text-muted);
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 500;
       white-space: nowrap;
       transition: background var(--transition), color var(--transition), border-color var(--transition);
     }
@@ -1156,15 +1156,15 @@
       align-items: center;
       gap: 5px;
       min-height: 28px;
-      padding: 0 10px;
-      border-radius: var(--r-sm);
+      padding: 0 12px;
+      border-radius: var(--r-full);
       border: 1px solid var(--border);
       background: var(--bg-surface);
       font-size: 11.5px;
-      font-weight: 600;
+      font-weight: 500;
       color: var(--text-secondary);
       flex-shrink: 0;
-      transition: background var(--transition);
+      transition: background var(--transition), color var(--transition);
     }
 
     .tab-action-btn:hover {
@@ -1172,14 +1172,22 @@
       color: var(--ink);
     }
 
+    .tab-action-btn:disabled,
+    .projects-new-btn:disabled,
+    .nav-new-btn:disabled {
+      opacity: 0.6;
+      cursor: progress;
+    }
+
     .save-indicator {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
+      font-family: var(--font-ui);
+      font-size: 11px;
+      font-weight: 500;
       color: var(--text-muted);
       flex-shrink: 0;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
     }
 
     .save-indicator .dot {
@@ -1239,7 +1247,7 @@
       width: min(100%, calc((100svh - 325px) * 16 / 9), 940px);
       display: flex;
       flex-direction: column;
-      border: 1px solid var(--border-strong);
+      border: 1px solid var(--border);
       border-radius: 18px;
       background: var(--panel);
       backdrop-filter: var(--glass-blur);
@@ -1278,14 +1286,13 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 14px;
+      padding: 8px 16px;
       border-bottom: 1px solid var(--border);
-      background: var(--bg-elevated);
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+      background: transparent;
+      font-family: var(--font-ui);
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
       color: var(--text-secondary);
     }
 
@@ -1606,11 +1613,10 @@
       align-items: center;
       justify-content: space-between;
       margin-bottom: 6px;
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
+      font-family: var(--font-ui);
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
       color: var(--text-muted);
     }
 
@@ -1645,11 +1651,16 @@
       gap: 8px;
       padding: 7px 9px;
       border-radius: 999px;
-      border: 1px solid var(--border-strong);
+      border: 1px solid var(--border);
       background: var(--bg-elevated);
       backdrop-filter: blur(28px) saturate(165%);
       -webkit-backdrop-filter: blur(28px) saturate(165%);
       box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+      transition: border-color var(--transition), box-shadow var(--transition);
+    }
+
+    .flow-command-capsule:focus-within {
+      border-color: var(--border-hover);
     }
 
     @media (max-width: 600px) {
@@ -1751,8 +1762,8 @@
     }
 
     .slide-thumb-title {
-      font-size: 11px;
-      font-weight: 600;
+      font-size: 11.5px;
+      font-weight: 500;
       line-height: 1.3;
       color: var(--text-primary);
       display: -webkit-box;
@@ -1765,8 +1776,9 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-family: var(--font-mono);
-      font-size: 9.5px;
+      font-family: var(--font-ui);
+      font-size: 10px;
+      font-weight: 500;
       color: var(--text-muted);
     }
 
@@ -1791,13 +1803,27 @@
     /* Slide layers (Editorial PPTX canvas) */
     .scene-layer {
       --accent: #11110f;
+      --slide-bg: #fafafa;
+      --slide-title: #111827;
+      --slide-subtitle: #4b5563;
+      --slide-card-bg: #ffffff;
+      --slide-card-border: #e5e7eb;
+      --slide-muted: #6b7280;
+      --slide-placeholder-bg: #eef2f7;
+      --slide-placeholder-border: #d1d5db;
+      --pipe-dot-fg: #ffffff;
       position: absolute;
       inset: 0;
       overflow: hidden;
-      background: #fafafa;
-      color: #111827;
+      background: var(--slide-bg, #fafafa);
+      color: var(--slide-title, #111827);
       padding: clamp(20px, 3.5cqw, 44px) clamp(20px, 4cqw, 52px);
       container-type: inline-size;
+      transition: background 240ms ease, color 240ms ease;
+    }
+
+    .scene-layer.accent-emerald {
+      --accent: #10b981;
     }
 
     .scene-layer.accent-lime {
@@ -1805,15 +1831,23 @@
     }
 
     .scene-layer.accent-sky {
-      --accent: #0284c7;
+      --accent: #38bdf8;
     }
 
     .scene-layer.accent-violet {
+      --accent: #a78bfa;
+    }
+
+    .scene-layer.accent-indigo {
       --accent: #6366f1;
     }
 
     .scene-layer.accent-ember {
       --accent: #ff5b35;
+    }
+
+    .scene-layer.accent-noir {
+      --accent: #111827;
     }
 
     .scene-layer.is-imagery-pending::after {
@@ -1848,8 +1882,8 @@
     .scene-layer.scene-cover {
       --accent: #11110f;
       padding: 0;
-      background: #f9f7f0;
-      color: #111827;
+      background: var(--slide-bg, #f9f7f0);
+      color: var(--slide-title, #111827);
     }
 
     .scene-cover .cover-frame {
@@ -1859,7 +1893,54 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: #f9f7f0;
+      background: var(--slide-bg, #f9f7f0);
+    }
+
+    .scene-layer.scene-cover[data-theme-mode="dark"] .cover-frame {
+      background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--accent) 18%, var(--slide-bg, #090a0d)), var(--slide-bg, #090a0d) 72%);
+    }
+
+    .scene-layer.scene-cover[data-theme-mode="dark"] .cover-art {
+      opacity: 0.9;
+      filter: invert(1) hue-rotate(180deg) contrast(0.95);
+    }
+
+    .scene-layer.scene-cover[data-theme-mode="dark"] .cover-await {
+      background: rgba(15, 17, 22, 0.88);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: rgba(248, 250, 252, 0.85);
+    }
+
+    .scene-cover .cover-theme-chip {
+      position: absolute;
+      top: clamp(10px, 1.8cqw, 18px);
+      right: clamp(12px, 2.4cqw, 28px);
+      z-index: 3;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid rgba(17, 24, 39, 0.12);
+      color: #111827;
+      font-family: var(--font-mono);
+      font-size: clamp(0.58rem, 0.85cqw, 0.72rem);
+      letter-spacing: 0.04em;
+    }
+
+    .scene-layer.scene-cover[data-theme-mode="dark"] .cover-theme-chip {
+      background: rgba(16, 20, 30, 0.88);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
+    }
+
+    .scene-cover .cover-theme-chip i {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: inline-block;
     }
 
     .scene-cover .cover-art {
@@ -1923,13 +2004,13 @@
       letter-spacing: -0.04em;
       line-height: 1.06;
       max-width: 18ch;
-      color: #111827;
+      color: var(--slide-title, #111827);
     }
 
     .scene-subtitle {
       margin: 0;
       max-width: 42ch;
-      color: #4b5563;
+      color: var(--slide-subtitle, #4b5563);
       font-size: clamp(.82rem, 1.25cqw, 1.02rem);
       line-height: 1.42;
     }
@@ -2031,8 +2112,9 @@
       width: min(100%, 520px);
       padding: 10px 16px;
       border-radius: 12px;
-      border: 2px solid color-mix(in srgb, var(--accent) 45%, #e5e7eb);
-      background: #fff;
+      border: 2px solid color-mix(in srgb, var(--accent) 55%, var(--slide-card-border, #e5e7eb));
+      background: var(--slide-card-bg, #fff);
+      color: var(--slide-title, #111827);
       text-align: center;
       font-weight: 700;
       font-size: clamp(.82rem, 1.1cqw, .95rem);
@@ -2067,7 +2149,7 @@
       height: 34px;
       border-radius: 50%;
       background: var(--accent);
-      color: #fff;
+      color: var(--pipe-dot-fg, #fff);
       display: grid;
       place-items: center;
       font-weight: 800;
@@ -2077,6 +2159,7 @@
     .pipe-node strong {
       font-size: clamp(.75rem, 1cqw, .88rem);
       text-align: center;
+      color: var(--slide-title, #111827);
     }
 
     .pipe-connector {
@@ -2094,12 +2177,12 @@
     }
 
     .metric-card {
-      background: #fff;
-      border: 1px solid #e5e7eb;
+      background: var(--slide-card-bg, #fff);
+      border: 1px solid var(--slide-card-border, #e5e7eb);
       border-radius: 14px;
       padding: clamp(14px, 1.6cqw, 20px);
       text-align: center;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
     }
 
     .metric-card .metric-value {
@@ -2113,7 +2196,7 @@
       font-family: var(--font-mono);
       font-size: 9px;
       letter-spacing: 0.08em;
-      color: #6b7280;
+      color: var(--slide-muted, #6b7280);
       text-align: center;
     }
 
@@ -2122,9 +2205,9 @@
       aspect-ratio: 1;
       border-radius: clamp(10px, 1.2cqw, 16px);
       overflow: hidden;
-      border: 1px solid rgba(0, 0, 0, 0.08);
-      box-shadow: 0 12px 40px rgba(15, 23, 42, 0.12);
-      background: linear-gradient(145deg, #eef2f7, #e5e7eb);
+      border: 1px solid var(--slide-placeholder-border, rgba(0, 0, 0, 0.08));
+      box-shadow: 0 12px 40px rgba(15, 23, 42, 0.14);
+      background: var(--slide-placeholder-bg, linear-gradient(145deg, #eef2f7, #e5e7eb));
       display: grid;
       place-items: center;
     }
@@ -2148,7 +2231,7 @@
       border-radius: 50%;
       display: grid;
       place-items: center;
-      background: color-mix(in srgb, var(--accent) 14%, white);
+      background: color-mix(in srgb, var(--accent) 16%, var(--slide-bg, white));
       color: var(--accent);
     }
 
@@ -2167,11 +2250,11 @@
     .idea-card {
       min-width: 0;
       padding: clamp(10px, 1.1cqw, 14px);
-      background: #fff;
-      border: 1px solid #e5e7eb;
+      background: var(--slide-card-bg, #fff);
+      border: 1px solid var(--slide-card-border, #e5e7eb);
       border-top: 3px solid var(--accent);
       border-radius: 8px;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
       animation: cardRise 420ms ease backwards;
     }
 
@@ -2193,18 +2276,18 @@
       margin: 0;
       font-size: clamp(.8rem, 1.15cqw, .95rem);
       font-weight: 700;
-      color: #111827;
+      color: var(--slide-title, #111827);
     }
 
     .idea-card p {
       margin: 0;
-      color: #6b7280;
+      color: var(--slide-muted, #6b7280);
       font-size: clamp(.72rem, 0.95cqw, .84rem);
       line-height: 1.35;
     }
 
     .quote-attrib {
-      color: #6b7280;
+      color: var(--slide-muted, #6b7280);
     }
 
     .fs-controls {
@@ -2858,9 +2941,9 @@
     .projects-header h1 {
       margin: 0 0 4px;
       font-family: var(--font-display);
-      font-size: clamp(1.5rem, 2.6vw, 2rem);
-      font-weight: 700;
-      letter-spacing: -0.03em;
+      font-size: clamp(1.5rem, 2.5vw, 1.95rem);
+      font-weight: 600;
+      letter-spacing: -0.025em;
     }
 
     .projects-header p {
@@ -2903,7 +2986,7 @@
       background: var(--btn-primary-bg);
       color: var(--btn-primary-fg);
       font-size: 13.5px;
-      font-weight: 700;
+      font-weight: 600;
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
       transition: transform var(--transition), background var(--transition);
     }
@@ -2945,13 +3028,18 @@
     .project-card-frame {
       position: relative;
       aspect-ratio: 16 / 9;
-      border-radius: 14px;
+      border-radius: 16px;
       overflow: hidden;
       border: 1px solid var(--border);
       background: var(--bg-surface);
       backdrop-filter: var(--glass-blur);
       box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
       cursor: pointer;
+      transition: border-color var(--transition);
+    }
+
+    .project-card:hover .project-card-frame {
+      border-color: var(--border-hover);
     }
 
     .project-card.is-open .project-card-frame {
@@ -3004,15 +3092,15 @@
       position: absolute;
       top: 10px;
       left: 10px;
-      padding: 4px 9px;
+      padding: 4px 10px;
       border-radius: var(--r-full);
-      background: rgba(10, 12, 20, 0.74);
+      background: rgba(10, 12, 20, 0.72);
       backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       color: #f8fafc;
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 700;
+      font-family: var(--font-ui);
+      font-size: 10.5px;
+      font-weight: 500;
     }
 
     .project-card-actions {
@@ -3055,8 +3143,8 @@
 
     .project-card-title {
       margin: 0;
-      font-size: 14px;
-      font-weight: 700;
+      font-size: 13.5px;
+      font-weight: 500;
       color: var(--text-primary);
       white-space: nowrap;
       overflow: hidden;
@@ -3064,8 +3152,9 @@
     }
 
     .project-card-meta {
-      font-family: var(--font-mono);
+      font-family: var(--font-ui);
       font-size: 11px;
+      font-weight: 400;
       color: var(--text-muted);
       white-space: nowrap;
     }
@@ -3221,6 +3310,405 @@
 
     .status-item.is-error .indicator {
       background: var(--error);
+    }
+
+    .template-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #111827;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      flex-shrink: 0;
+    }
+
+    .director-template-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      text-align: left;
+      transition: background var(--transition), border-color var(--transition);
+    }
+
+    .director-template-btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--border-hover);
+    }
+
+    .director-template-meta-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .director-template-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+
+    .director-template-text {
+      display: grid;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .director-template-text strong {
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .director-template-text span {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .director-template-action {
+      padding: 4px 10px;
+      border-radius: var(--r-full);
+      border: 1px solid var(--border);
+      background: var(--bg-inset);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    .template-modal-card {
+      width: min(860px, 100%);
+      max-height: calc(100vh - 36px);
+      overflow-y: auto;
+      padding: 22px;
+      border-radius: 22px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel);
+      backdrop-filter: blur(28px) saturate(1.4);
+      -webkit-backdrop-filter: blur(28px) saturate(1.4);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.45);
+      display: grid;
+      gap: 16px;
+    }
+
+    .template-modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .template-modal-head h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .template-modal-head p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .template-close-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--r-full);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    .template-close-btn:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+
+    .template-title-row {
+      display: grid;
+      gap: 6px;
+    }
+
+    .template-title-row label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .template-title-row input {
+      width: 100%;
+      min-height: 38px;
+      padding: 0 14px;
+      border-radius: var(--r-full);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-inset);
+      color: var(--text-primary);
+      font-size: 13px;
+    }
+
+    .template-filter-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .template-filter-chip {
+      min-height: 30px;
+      padding: 0 12px;
+      border-radius: var(--r-full);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      transition: background var(--transition), border-color var(--transition), color var(--transition);
+    }
+
+    .template-filter-chip:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+
+    .template-filter-chip.is-active {
+      border-color: var(--btn-primary-border);
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-fg);
+    }
+
+    .template-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 780px) {
+      .template-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 520px) {
+      .template-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .template-card {
+      position: relative;
+      display: grid;
+      gap: 10px;
+      padding: 10px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      text-align: left;
+      transition: transform var(--transition), border-color var(--transition), background var(--transition), box-shadow var(--transition);
+    }
+
+    .template-card:hover {
+      transform: translateY(-1px);
+      border-color: var(--border-hover);
+      background: var(--bg-hover);
+    }
+
+    .template-card.is-selected {
+      border-color: var(--text-primary);
+      box-shadow: 0 0 0 1px var(--text-primary);
+      background: var(--bg-hover);
+    }
+
+    .template-mini-stage {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      border-radius: 10px;
+      overflow: hidden;
+      padding: 10px 12px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .template-mini-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+    }
+
+    .template-mini-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 8px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .template-mini-title {
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.15;
+    }
+
+    .template-mini-cards {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px;
+    }
+
+    .template-mini-box {
+      height: 18px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      border-top-width: 2px;
+    }
+
+    .template-card-meta {
+      display: grid;
+      gap: 4px;
+    }
+
+    .template-rec-pill {
+      display: inline-flex;
+      width: fit-content;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: var(--r-full);
+      border: 1px solid var(--border);
+      background: var(--bg-inset);
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .template-card-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .template-card-desc {
+      margin: 0;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      line-height: 1.38;
+    }
+
+    .template-customize-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding: 12px 14px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+    }
+
+    .template-custom-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .template-custom-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .template-mode-pills {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: var(--r-full);
+      border: 1px solid var(--border);
+      background: var(--bg-inset);
+      gap: 2px;
+    }
+
+    .template-mode-pill {
+      min-height: 28px;
+      padding: 0 12px;
+      border-radius: var(--r-full);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .template-mode-pill.is-active {
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-fg);
+    }
+
+    .template-swatches {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .template-swatch {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: transform var(--transition), box-shadow var(--transition);
+    }
+
+    .template-swatch:hover {
+      transform: scale(1.08);
+    }
+
+    .template-swatch.is-selected {
+      box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--text-primary);
+    }
+
+    .template-modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-top: 4px;
+    }
+
+    .template-summary-label {
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
     }
 
     .hidden {
@@ -3433,6 +3921,11 @@
             <span class="dot" aria-hidden="true"></span>
             <span id="conn-chip-label">Ready</span>
           </div>
+          <button class="btn-header-pill" id="header-template-btn" type="button"
+            aria-label="Choose slide template and colors" title="Slide template & color design">
+            <span class="template-dot" id="header-template-dot" aria-hidden="true"></span>
+            <span class="hide-sm" id="header-template-label">Template</span>
+          </button>
           <a class="btn-header-pill hidden" id="header-export-btn" href="#" download="presentation.pptx"
             aria-label="Download PowerPoint">
             <i data-lucide="download"></i>
@@ -3574,6 +4067,18 @@
             </div>
             <p class="director-status-line" id="director-status-line">Ready when you are.</p>
 
+            <button class="director-template-btn" id="director-template-btn" type="button"
+              aria-label="Customize slide template and color design">
+              <span class="director-template-meta-wrap">
+                <span class="director-template-dot" id="director-template-dot" aria-hidden="true"></span>
+                <span class="director-template-text">
+                  <strong id="director-template-name">Studio Minimal</strong>
+                  <span id="director-template-meta">Light canvas · Recommended · Keynotes &amp; Briefs</span>
+                </span>
+              </span>
+              <span class="director-template-action">Customize</span>
+            </button>
+
             <div class="instruction-block glass-subcard">
               <p class="instruction-label">Current instruction</p>
               <p class="instruction-text is-empty" id="current-instruction">Waiting for your first idea…</p>
@@ -3699,6 +4204,59 @@
     </div>
   </div>
 
+  <!-- Template & Color Design Glasshour Modal -->
+  <div class="modal-backdrop hidden" id="template-modal" role="dialog" aria-modal="true"
+    aria-labelledby="template-modal-title">
+    <div class="template-modal-card">
+      <div class="template-modal-head">
+        <div>
+          <h3 id="template-modal-title">Choose a presentation template</h3>
+          <p id="template-modal-subtitle">Pick a curated deck style &amp; color palette tailored to your audience. You can change it anytime while building.</p>
+        </div>
+        <button class="template-close-btn" id="template-close-btn" type="button" aria-label="Close template picker">✕</button>
+      </div>
+
+      <div class="template-title-row hidden" id="template-title-row">
+        <label for="template-title-input">Project name (optional)</label>
+        <input id="template-title-input" type="text" maxlength="120"
+          placeholder="e.g. Q3 Product Pitch, CS229 Final Project, Demo Day">
+      </div>
+
+      <div class="template-filter-row" id="template-filter-row" role="tablist" aria-label="Template recommendations">
+        <button type="button" class="template-filter-chip is-active" data-category="all">All</button>
+        <button type="button" class="template-filter-chip" data-category="student">Students</button>
+        <button type="button" class="template-filter-chip" data-category="hackathon">Hackathon</button>
+        <button type="button" class="template-filter-chip" data-category="pitch">Pitch</button>
+        <button type="button" class="template-filter-chip" data-category="research">Research</button>
+        <button type="button" class="template-filter-chip" data-category="minimal">Minimal</button>
+      </div>
+
+      <div class="template-grid" id="template-grid"></div>
+
+      <div class="template-customize-bar">
+        <div class="template-custom-group">
+          <span class="template-custom-label">Slide surface</span>
+          <div class="template-mode-pills">
+            <button type="button" class="template-mode-pill" id="template-mode-light">Light</button>
+            <button type="button" class="template-mode-pill" id="template-mode-dark">Dark</button>
+          </div>
+        </div>
+        <div class="template-custom-group">
+          <span class="template-custom-label">Color design</span>
+          <div class="template-swatches" id="template-swatches"></div>
+        </div>
+      </div>
+
+      <div class="template-modal-footer">
+        <span class="template-summary-label" id="template-summary-label">Studio Minimal · Light · Monochrome</span>
+        <div class="modal-actions">
+          <button class="modal-btn cancel" id="template-skip-btn" type="button">Use default</button>
+          <button class="modal-btn confirm" id="template-confirm-btn" type="button">Start project</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     /* ── Theme Toggle (Synced with login.html) ── */
     const themeToggleBtn = document.getElementById("theme-toggle");
@@ -3717,8 +4275,104 @@
       applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     });
 
-    const ACCENTS = { ember: "accent-ember", lime: "accent-lime", sky: "accent-sky", violet: "accent-violet" };
-    const ACCENT_HEX = { ember: "#ff5b35", lime: "#11110f", sky: "#0284c7", violet: "#6366f1" };
+    const ACCENTS = {
+      emerald: "accent-emerald",
+      sky: "accent-sky",
+      violet: "accent-violet",
+      indigo: "accent-indigo",
+      ember: "accent-ember",
+      lime: "accent-lime",
+      noir: "accent-noir",
+    };
+    const ACCENT_HEX = {
+      emerald: "#10b981",
+      sky: "#38bdf8",
+      violet: "#a78bfa",
+      indigo: "#6366f1",
+      ember: "#ff5b35",
+      lime: "#11110f",
+      noir: "#111827",
+    };
+    const DEFAULT_ACCENT_SWATCHES = [
+      { id: "emerald", label: "Emerald", hex: "#10B981" },
+      { id: "sky", label: "Cobalt Sky", hex: "#38BDF8" },
+      { id: "violet", label: "Electric Violet", hex: "#A78BFA" },
+      { id: "indigo", label: "Indigo", hex: "#6366F1" },
+      { id: "ember", label: "Solar Ember", hex: "#FF5B35" },
+      { id: "noir", label: "Monochrome", hex: "#111827" },
+    ];
+    const DEFAULT_TEMPLATE_PRESETS = [
+      {
+        id: "student",
+        name: "Student & Academic",
+        category: "student",
+        recommended_for: "Recommended · Students & Class",
+        description: "Warm editorial paper with clear reading hierarchy for lectures, projects, and assignments.",
+        default_mode: "light",
+        default_accent: "emerald",
+        surfaces: {
+          light: { bg: "#FAF9F5", title: "#111827", subtitle: "#4B5563", card_bg: "#FFFFFF", card_border: "#E5E7EB", muted: "#6B7280", placeholder_bg: "#EEF2F0", placeholder_border: "#CBD5E1" },
+          dark: { bg: "#0E1418", title: "#F8FAFC", subtitle: "#CBD5E1", card_bg: "#162028", card_border: "#253441", muted: "#94A3B8", placeholder_bg: "#162028", placeholder_border: "#2A3A48" },
+        },
+      },
+      {
+        id: "hackathon",
+        name: "Hackathon Ready",
+        category: "hackathon",
+        recommended_for: "Recommended · Hackathon Demo",
+        description: "High-contrast dark projector canvas with vivid highlights built for fast 3-minute live pitches.",
+        default_mode: "dark",
+        default_accent: "sky",
+        surfaces: {
+          light: { bg: "#F1F5FF", title: "#0F172A", subtitle: "#334155", card_bg: "#FFFFFF", card_border: "#CBD5E1", muted: "#475569", placeholder_bg: "#E2E8F0", placeholder_border: "#CBD5E1" },
+          dark: { bg: "#070B14", title: "#F8FAFC", subtitle: "#A5B4CF", card_bg: "#101829", card_border: "#22304C", muted: "#8DA1C0", placeholder_bg: "#101829", placeholder_border: "#253554" },
+        },
+      },
+      {
+        id: "pitch",
+        name: "Startup Pitch",
+        category: "pitch",
+        recommended_for: "Recommended · Founders & Pitch",
+        description: "Executive contrast and sharp card framing tailored for product vision, traction, and metrics.",
+        default_mode: "dark",
+        default_accent: "violet",
+        surfaces: {
+          light: { bg: "#F7F7F5", title: "#0F1115", subtitle: "#434750", card_bg: "#FFFFFF", card_border: "#E4E4E7", muted: "#6B7280", placeholder_bg: "#EEEEEC", placeholder_border: "#D4D4D8" },
+          dark: { bg: "#0C0D10", title: "#FFFFFF", subtitle: "#CBD5E1", card_bg: "#15171E", card_border: "#262A36", muted: "#9CA3AF", placeholder_bg: "#15171E", placeholder_border: "#2B303E" },
+        },
+      },
+      {
+        id: "research",
+        name: "Research & Technical",
+        category: "research",
+        recommended_for: "Recommended · Research & Labs",
+        description: "Clean slate blueprint canvas engineered for papers, system diagrams, and benchmarks.",
+        default_mode: "light",
+        default_accent: "indigo",
+        surfaces: {
+          light: { bg: "#F8FAFC", title: "#0F172A", subtitle: "#475569", card_bg: "#FFFFFF", card_border: "#CBD5E1", muted: "#64748B", placeholder_bg: "#EDF2F7", placeholder_border: "#CBD5E1" },
+          dark: { bg: "#0A101D", title: "#F1F5F9", subtitle: "#94A3B8", card_bg: "#131D33", card_border: "#233354", muted: "#94A3B8", placeholder_bg: "#131D33", placeholder_border: "#263759" },
+        },
+      },
+      {
+        id: "minimal",
+        name: "Studio Minimal",
+        category: "minimal",
+        recommended_for: "Recommended · Keynotes & Briefs",
+        description: "Timeless monochrome sheet with calm typography and distraction-free focus.",
+        default_mode: "light",
+        default_accent: "noir",
+        surfaces: {
+          light: { bg: "#FAFAFA", title: "#111827", subtitle: "#4B5563", card_bg: "#FFFFFF", card_border: "#E5E7EB", muted: "#6B7280", placeholder_bg: "#F1F5F9", placeholder_border: "#D1D5DB" },
+          dark: { bg: "#090A0D", title: "#FFFFFF", subtitle: "#B3B9C5", card_bg: "#13151B", card_border: "#242834", muted: "#8B919E", placeholder_bg: "#13151B", placeholder_border: "#282C38" },
+        },
+      },
+    ];
+    let templatePresets = DEFAULT_TEMPLATE_PRESETS;
+    let accentSwatches = DEFAULT_ACCENT_SWATCHES;
+    let templateCatalogLoaded = false;
+    let activeDeckTheme = null;
+    let lastAppliedThemeSig = "";
     const PHASE_LABELS = {
       ready: "Ready to start",
       connecting: "Connecting…",
@@ -3776,7 +4430,14 @@
     const brandHomeLink = document.querySelector("#brand-home-link");
     const headerProjectPill = document.querySelector("#header-project-pill");
     const headerExportBtn = document.querySelector("#header-export-btn");
+    const headerTemplateBtn = document.querySelector("#header-template-btn");
+    const headerTemplateDot = document.querySelector("#header-template-dot");
+    const headerTemplateLabel = document.querySelector("#header-template-label");
     const directorDrawerBtn = document.querySelector("#director-drawer-btn");
+    const directorTemplateBtn = document.querySelector("#director-template-btn");
+    const directorTemplateDot = document.querySelector("#director-template-dot");
+    const directorTemplateName = document.querySelector("#director-template-name");
+    const directorTemplateMeta = document.querySelector("#director-template-meta");
     const directorBackdrop = document.querySelector("#director-backdrop");
     const directorCloseBtn = document.querySelector("#director-close-btn");
     const stagePrevBtn = document.querySelector("#stage-prev-btn");
@@ -3807,6 +4468,21 @@
     const modalInput = document.querySelector("#modal-input");
     const modalCancel = document.querySelector("#modal-cancel");
     const modalConfirm = document.querySelector("#modal-confirm");
+
+    const templateModal = document.querySelector("#template-modal");
+    const templateModalTitle = document.querySelector("#template-modal-title");
+    const templateModalSubtitle = document.querySelector("#template-modal-subtitle");
+    const templateCloseBtn = document.querySelector("#template-close-btn");
+    const templateTitleRow = document.querySelector("#template-title-row");
+    const templateTitleInput = document.querySelector("#template-title-input");
+    const templateFilterRow = document.querySelector("#template-filter-row");
+    const templateGrid = document.querySelector("#template-grid");
+    const templateModeLight = document.querySelector("#template-mode-light");
+    const templateModeDark = document.querySelector("#template-mode-dark");
+    const templateSwatchesEl = document.querySelector("#template-swatches");
+    const templateSummaryLabel = document.querySelector("#template-summary-label");
+    const templateSkipBtn = document.querySelector("#template-skip-btn");
+    const templateConfirmBtn = document.querySelector("#template-confirm-btn");
 
     const startButton = document.querySelector("#start");
     const transcriptFallback = document.querySelector("#transcript-fallback");
@@ -3992,7 +4668,11 @@
       if (showProjects) {
         closeDirectorDrawer();
         renderProjectsGallery();
-        if (!skipProjectsFetch) refreshProjectsList().then(renderProjectsGallery);
+        if (!skipProjectsFetch && !isGuestMode) {
+          refreshProjectsList().then(() => {
+            if (activeView === "projects") renderProjectsGallery();
+          }).catch(() => { });
+        }
       }
       closeMobileSidebar();
     }
@@ -4186,6 +4866,20 @@
       setStatusItem("status-memory", label, status === "saving" ? "is-warn" : status === "error" ? "is-error" : "is-ready");
     }
 
+    function upsertProjectRecord(project) {
+      if (!project || !project.id) return;
+      savedProjects = [project, ...savedProjects.filter(p => p.id !== project.id)];
+      projectsCountBadge.textContent = isGuestMode ? "Off" : String(savedProjects.length);
+      ensureProjectTab(project);
+    }
+
+    function removeProjectRecord(projectId) {
+      savedProjects = savedProjects.filter(p => p.id !== projectId);
+      openTabs = openTabs.filter(t => t.id !== projectId);
+      projectsCountBadge.textContent = isGuestMode ? "Off" : String(savedProjects.length);
+      persistOpenTabs();
+    }
+
     async function refreshProjectsList() {
       if (isGuestMode) {
         savedProjects = [];
@@ -4271,6 +4965,239 @@
         projectModal.addEventListener("keydown", onKey);
         projectModal.addEventListener("click", onBackdrop);
       });
+    }
+
+    function resolveDeckTheme(rawTheme) {
+      const input = (rawTheme && typeof rawTheme === "object") ? rawTheme : {};
+      const reqId = String(input.template_id || input.template || "minimal").toLowerCase();
+      const preset = templatePresets.find(p => p.id === reqId) || templatePresets.find(p => p.id === "minimal") || templatePresets[0];
+      const mode = String(input.mode || preset.default_mode || "light").toLowerCase() === "dark" ? "dark" : "light";
+      const accent = String(input.accent || preset.default_accent || "noir").toLowerCase();
+      const swatch = accentSwatches.find(s => s.id === accent) || accentSwatches[0];
+      const accentHex = accent === "noir" ? (mode === "dark" ? "#F8FAFC" : "#111827") : (swatch?.hex || ACCENT_HEX[accent] || "#38BDF8");
+      const colors = { ...(preset.surfaces?.[mode] || preset.surfaces?.light || {}), ...(input.colors || {}) };
+      return {
+        template_id: preset.id,
+        template_name: preset.name,
+        recommended_for: preset.recommended_for,
+        mode,
+        accent,
+        accent_hex: accentHex,
+        colors,
+      };
+    }
+
+    function updateTemplateChromeUI() {
+      const resolved = resolveDeckTheme(activeDeckTheme);
+      if (headerTemplateDot) headerTemplateDot.style.background = resolved.accent_hex;
+      if (headerTemplateLabel) headerTemplateLabel.textContent = resolved.template_name.split(" ")[0] || "Template";
+      if (directorTemplateDot) directorTemplateDot.style.background = resolved.accent_hex;
+      if (directorTemplateName) directorTemplateName.textContent = resolved.template_name;
+      if (directorTemplateMeta) {
+        const modeWord = resolved.mode === "dark" ? "Dark" : "Light";
+        directorTemplateMeta.textContent = `${modeWord} canvas · ${resolved.recommended_for}`;
+      }
+    }
+    updateTemplateChromeUI();
+
+    async function loadTemplatesCatalog() {
+      if (templateCatalogLoaded) return;
+      try {
+        const res = await fetch("/templates", { credentials: "same-origin" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.templates) && data.templates.length) templatePresets = data.templates;
+        if (Array.isArray(data.accents) && data.accents.length) accentSwatches = data.accents;
+        templateCatalogLoaded = true;
+        updateTemplateChromeUI();
+      } catch (_) { }
+    }
+
+    function openTemplateModal({ intent = "create", initialTheme = null, showTitleInput = false } = {}) {
+      loadTemplatesCatalog();
+      return new Promise(resolve => {
+        const initial = resolveDeckTheme(initialTheme || activeDeckTheme);
+        let selectedTemplateId = initial.template_id;
+        let selectedMode = initial.mode;
+        let selectedAccent = initial.accent;
+        let activeCategory = "all";
+
+        templateModalTitle.textContent = intent === "apply"
+          ? "Customize slide template & colors"
+          : "Choose a presentation template";
+        templateModalSubtitle.textContent = intent === "apply"
+          ? "Update your deck's visual aesthetic, light/dark slide surface, and highlight color across slides and exports."
+          : "Pick a curated preset recommended for your audience, plus light/dark surface and color design.";
+        templateSkipBtn.textContent = intent === "apply" ? "Cancel" : "Use default";
+        templateConfirmBtn.textContent = intent === "create" ? "Start project" : "Apply template";
+        templateTitleRow.classList.toggle("hidden", !showTitleInput);
+        templateTitleInput.value = "";
+
+        const syncControls = () => {
+          const preview = resolveDeckTheme({
+            template_id: selectedTemplateId,
+            mode: selectedMode,
+            accent: selectedAccent,
+          });
+          templateModeLight.classList.toggle("is-active", preview.mode === "light");
+          templateModeDark.classList.toggle("is-active", preview.mode === "dark");
+          const swatchName = accentSwatches.find(s => s.id === preview.accent)?.label || preview.accent;
+          templateSummaryLabel.textContent = `${preview.template_name} · ${preview.mode === "dark" ? "Dark" : "Light"} · ${swatchName}`;
+
+          templateFilterRow.querySelectorAll(".template-filter-chip").forEach(btn => {
+            btn.classList.toggle("is-active", btn.dataset.category === activeCategory);
+          });
+
+          templateSwatchesEl.replaceChildren(...accentSwatches.map(swatch => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `template-swatch${swatch.id === selectedAccent ? " is-selected" : ""}`;
+            const swatchColor = swatch.id === "noir" ? (selectedMode === "dark" ? "#F8FAFC" : "#111827") : swatch.hex;
+            btn.style.background = swatchColor;
+            btn.title = swatch.label;
+            btn.setAttribute("aria-label", `${swatch.label} accent color`);
+            btn.addEventListener("click", () => {
+              selectedAccent = swatch.id;
+              syncControls();
+            });
+            return btn;
+          }));
+
+          const visiblePresets = activeCategory === "all"
+            ? templatePresets
+            : templatePresets.filter(p => p.category === activeCategory);
+
+          templateGrid.replaceChildren(...visiblePresets.map(preset => {
+            const card = document.createElement("button");
+            card.type = "button";
+            const isSelected = preset.id === selectedTemplateId;
+            card.className = `template-card${isSelected ? " is-selected" : ""}`;
+            const cardTheme = resolveDeckTheme({
+              template_id: preset.id,
+              mode: isSelected ? selectedMode : preset.default_mode,
+              accent: isSelected ? selectedAccent : preset.default_accent,
+            });
+            const c = cardTheme.colors;
+            card.innerHTML = `
+              <div class="template-mini-stage" style="background:${c.bg}; color:${c.title};">
+                <div class="template-mini-bar" style="background:${cardTheme.accent_hex};"></div>
+                <div>
+                  <div class="template-mini-eyebrow" style="color:${cardTheme.accent_hex};">${preset.category.toUpperCase()}</div>
+                  <div class="template-mini-title" style="color:${c.title};">${preset.name}</div>
+                </div>
+                <div class="template-mini-cards">
+                  <div class="template-mini-box" style="background:${c.card_bg}; border-color:${c.card_border}; border-top-color:${cardTheme.accent_hex};"></div>
+                  <div class="template-mini-box" style="background:${c.card_bg}; border-color:${c.card_border}; border-top-color:${cardTheme.accent_hex};"></div>
+                </div>
+              </div>
+              <div class="template-card-meta">
+                <span class="template-rec-pill">${preset.recommended_for}</span>
+                <div class="template-card-title">${preset.name}</div>
+                <p class="template-card-desc">${preset.description}</p>
+              </div>
+            `;
+            card.addEventListener("click", () => {
+              selectedTemplateId = preset.id;
+              selectedMode = preset.default_mode || "light";
+              selectedAccent = preset.default_accent || "noir";
+              syncControls();
+            });
+            return card;
+          }));
+        };
+
+        const cleanup = result => {
+          templateModal.classList.add("hidden");
+          templateCloseBtn.removeEventListener("click", onCancel);
+          templateSkipBtn.removeEventListener("click", onSkip);
+          templateConfirmBtn.removeEventListener("click", onConfirm);
+          templateModeLight.removeEventListener("click", onLight);
+          templateModeDark.removeEventListener("click", onDark);
+          templateFilterRow.removeEventListener("click", onFilterClick);
+          document.removeEventListener("keydown", onKey);
+          templateModal.removeEventListener("click", onBackdrop);
+          resolve(result);
+        };
+
+        const onCancel = () => cleanup(null);
+        const onSkip = () => cleanup(intent === "apply" ? null : { theme: null, title: templateTitleInput.value.trim() });
+        const onConfirm = () => cleanup({
+          theme: resolveDeckTheme({ template_id: selectedTemplateId, mode: selectedMode, accent: selectedAccent }),
+          title: templateTitleInput.value.trim(),
+        });
+        const onLight = () => { selectedMode = "light"; syncControls(); };
+        const onDark = () => { selectedMode = "dark"; syncControls(); };
+        const onFilterClick = event => {
+          const chip = event.target.closest("[data-category]");
+          if (!chip) return;
+          activeCategory = chip.dataset.category || "all";
+          syncControls();
+        };
+        const onKey = event => {
+          if (event.key === "Escape") { event.preventDefault(); onCancel(); }
+          if (event.key === "Enter" && event.target === templateTitleInput) { event.preventDefault(); onConfirm(); }
+        };
+        const onBackdrop = event => {
+          if (event.target === templateModal) onCancel();
+        };
+
+        templateCloseBtn.addEventListener("click", onCancel);
+        templateSkipBtn.addEventListener("click", onSkip);
+        templateConfirmBtn.addEventListener("click", onConfirm);
+        templateModeLight.addEventListener("click", onLight);
+        templateModeDark.addEventListener("click", onDark);
+        templateFilterRow.addEventListener("click", onFilterClick);
+        document.addEventListener("keydown", onKey);
+        templateModal.addEventListener("click", onBackdrop);
+
+        syncControls();
+        templateModal.classList.remove("hidden");
+        if (showTitleInput) templateTitleInput.focus();
+        else templateConfirmBtn.focus();
+      });
+    }
+
+    async function applyDeckTheme(theme) {
+      if (!theme) return false;
+      const targetSession = sessionId || await createSession(theme);
+      if (!targetSession) return false;
+      updateSaveIndicator("Applying template…", "saving");
+      try {
+        const res = await fetch("/presentation/theme", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: targetSession, theme }),
+        });
+        if (res.status === 401) {
+          window.location.assign("/login");
+          return false;
+        }
+        const payload = await res.json();
+        if (!res.ok) return false;
+        applyQuotaState(payload);
+        if (payload.presentation) {
+          lastRenderedSlideId = null;
+          lastThumbListSignature = "";
+          lastRenderedCoverKey = null;
+          renderPresentation(payload.presentation, false);
+        }
+        scheduleGenerationPoll();
+        updateSaveIndicator(defaultSaveLabel(), isGuestMode && guestExportsRemaining <= 0 ? "warn" : "ready");
+        return true;
+      } catch (_) {
+        updateSaveIndicator("Theme update failed", "error");
+        return false;
+      }
+    }
+
+    async function openAndApplyTemplatePicker() {
+      const choice = await openTemplateModal({
+        intent: "apply",
+        initialTheme: activeDeckTheme,
+        showTitleInput: false,
+      });
+      if (!choice?.theme) return;
+      await applyDeckTheme(choice.theme);
     }
 
     function buildProjectCardPreview(project) {
@@ -4366,15 +5293,27 @@
             confirmLabel: "Rename",
             showInput: true,
           });
-          if (!nextTitle) return;
-          const res = await fetch(`/projects/${encodeURIComponent(project.id)}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ title: nextTitle }),
-          });
-          if (res.ok) {
-            await refreshProjectsList();
-            renderProjectsGallery();
+          if (!nextTitle || nextTitle === project.title) return;
+          const prevTitle = project.title;
+          project.title = nextTitle;
+          titleEl.textContent = nextTitle;
+          ensureProjectTab(project);
+          updateSaveIndicator("Renaming…", "saving");
+          try {
+            const res = await fetch(`/projects/${encodeURIComponent(project.id)}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title: nextTitle }),
+            });
+            if (!res.ok) throw new Error("Rename failed");
+            const payload = await res.json().catch(() => ({}));
+            if (payload.project) upsertProjectRecord(payload.project);
+            updateSaveIndicator(defaultSaveLabel(), "ready");
+          } catch (_) {
+            project.title = prevTitle;
+            titleEl.textContent = prevTitle;
+            ensureProjectTab(project);
+            updateSaveIndicator("Save error", "error");
           }
         });
 
@@ -4393,16 +5332,30 @@
             showInput: false,
           });
           if (!confirmed) return;
-          const res = await fetch(`/projects/${encodeURIComponent(project.id)}`, { method: "DELETE" });
-          if (res.ok) {
-            openTabs = openTabs.filter(t => t.id !== project.id);
-            if (currentProjectId === project.id) {
+          const prevProjects = [...savedProjects];
+          const prevTabs = [...openTabs];
+          const wasCurrent = currentProjectId === project.id;
+          removeProjectRecord(project.id);
+          renderProjectTabs();
+          renderProjectsGallery();
+          updateSaveIndicator("Removing…", "saving");
+          try {
+            const res = await fetch(`/projects/${encodeURIComponent(project.id)}`, { method: "DELETE" });
+            if (!res.ok) throw new Error("Delete failed");
+            if (wasCurrent) {
               currentProjectId = null;
               persistOpenTabs();
-              await createFreshDraftSession();
+              createFreshDraftSession().catch(() => { });
             }
-            await refreshProjectsList();
+            updateSaveIndicator(defaultSaveLabel(), "ready");
+          } catch (_) {
+            savedProjects = prevProjects;
+            openTabs = prevTabs;
+            persistOpenTabs();
+            projectsCountBadge.textContent = String(savedProjects.length);
+            renderProjectTabs();
             renderProjectsGallery();
+            updateSaveIndicator("Delete failed", "error");
           }
         });
 
@@ -4491,43 +5444,65 @@
     }
 
     async function createNewSavedProject() {
+      const choice = await openTemplateModal({
+        intent: "create",
+        initialTheme: activeDeckTheme,
+        showTitleInput: !isGuestMode,
+      });
+      if (!choice) return;
+      const chosenTheme = choice.theme || null;
+      const chosenTitle = choice.title || "";
       if (isGuestMode) {
-        await createFreshDraftSession();
+        await createFreshDraftSession(chosenTheme);
         switchView("session");
         return;
       }
       if (isLive) stopLive();
       updateSaveIndicator("Creating…", "saving");
-      const browserLanguage = (navigator.language || "en").toLowerCase();
-      const res = await fetch("/projects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ output_language: browserLanguage, create_session: true }),
-      });
-      if (!res.ok) {
+      [sidebarNewProjectBtn, tabNewProjectBtn, projectsNewBtn].forEach(b => { if (b) b.disabled = true; });
+      try {
+        const browserLanguage = (navigator.language || "en").toLowerCase();
+        const reqBody = { output_language: browserLanguage, create_session: true };
+        if (chosenTitle) reqBody.title = chosenTitle;
+        if (chosenTheme) reqBody.theme = chosenTheme;
+        const res = await fetch("/projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(reqBody),
+        });
+        if (!res.ok) {
+          updateSaveIndicator("Save error", "error");
+          return;
+        }
+        const payload = await res.json();
+        sessionId = payload.session_id;
+        currentProjectId = payload.project?.id || null;
+        sessionStatus = payload.session?.status || "created";
+        if (payload.session_id) {
+          try { sessionStorage.setItem(`stick-template-prompted:${payload.session_id}`, "1"); } catch (_) { }
+        }
+        resetOutputsUI();
+        resetLocalTranscriptState([]);
+        if (payload.project) upsertProjectRecord(payload.project);
+        if (payload.presentation) renderPresentation(payload.presentation);
+        updateSessionDebug(payload.session);
+        updateSaveIndicator(defaultSaveLabel(), "ready");
+        switchView("session");
+        scheduleGenerationPoll();
+        updateGenerationStatus();
+        refreshUI();
+      } catch (_) {
         updateSaveIndicator("Save error", "error");
-        return;
+      } finally {
+        [sidebarNewProjectBtn, tabNewProjectBtn, projectsNewBtn].forEach(b => { if (b) b.disabled = false; });
       }
-      const payload = await res.json();
-      sessionId = payload.session_id;
-      currentProjectId = payload.project?.id || null;
-      sessionStatus = payload.session?.status || "created";
-      resetOutputsUI();
-      resetLocalTranscriptState([]);
-      if (payload.project) ensureProjectTab(payload.project);
-      if (payload.presentation) renderPresentation(payload.presentation);
-      updateSessionDebug(payload.session);
-      await refreshProjectsList();
-      updateSaveIndicator(defaultSaveLabel(), "ready");
-      switchView("session");
-      scheduleGenerationPoll();
-      updateGenerationStatus();
-      refreshUI();
     }
 
     async function resumeProject(projectId) {
       if (!projectId) return;
       if (isLive) stopLive();
+      const cached = savedProjects.find(p => p.id === projectId);
+      if (cached && headerProjectTitle) headerProjectTitle.textContent = cached.title || "Loading…";
       updateSaveIndicator("Loading…", "saving");
       const res = await fetch(`/projects/${encodeURIComponent(projectId)}/resume`, {
         method: "POST",
@@ -4547,7 +5522,7 @@
       sessionStatus = payload.session?.status || "created";
       resetOutputsUI();
       resetLocalTranscriptState(payload.transcript_history || []);
-      if (payload.project) ensureProjectTab(payload.project);
+      if (payload.project) upsertProjectRecord(payload.project);
       if (payload.presentation) renderPresentation(payload.presentation, true);
       updateSessionDebug(payload.session);
       updateGenerationStatus();
@@ -4557,7 +5532,7 @@
       refreshUI();
     }
 
-    async function createFreshDraftSession() {
+    async function createFreshDraftSession(theme = null) {
       if (isLive) stopLive();
       const previousSessionId = sessionId;
       sessionId = null;
@@ -4572,7 +5547,7 @@
       persistOpenTabs();
       resetOutputsUI();
       resetLocalTranscriptState([]);
-      await createSession();
+      await createSession(theme);
       await refreshPresentation();
       renderProjectTabs();
       scheduleGenerationPoll();
@@ -4583,6 +5558,8 @@
     sidebarNewProjectBtn.addEventListener("click", createNewSavedProject);
     tabNewProjectBtn.addEventListener("click", createNewSavedProject);
     projectsNewBtn.addEventListener("click", createNewSavedProject);
+    headerTemplateBtn?.addEventListener("click", openAndApplyTemplatePicker);
+    directorTemplateBtn?.addEventListener("click", openAndApplyTemplatePicker);
 
     async function handleExportDownload(event, downloadUrl, filename) {
       if (!downloadUrl || downloadUrl === "#") return;
@@ -4801,7 +5778,7 @@
     async function bootstrapWorkspace() {
       mountIcons(document);
       await loadAuthProfile();
-      const projects = isAuthenticatedUser ? await refreshProjectsList() : await refreshProjectsList();
+      const projects = isAuthenticatedUser ? await refreshProjectsList() : [];
       fetch("/health?quick=1").then(r => r.ok ? r.json() : null).then(h => { if (h) cachedHealth = h; }).catch(() => { });
 
       const storedTabIds = isAuthenticatedUser ? loadStoredTabIds() : [];
@@ -4831,6 +5808,17 @@
       mountIcons(document);
       updateGuestChromeUI();
       refreshUI();
+      loadTemplatesCatalog();
+      if (activeView === "session" && sessionId && !cachedSlides.length && !activeDeckTheme) {
+        let alreadyPrompted = false;
+        try { alreadyPrompted = Boolean(sessionStorage.getItem(`stick-template-prompted:${sessionId}`)); } catch (_) { }
+        if (!alreadyPrompted) {
+          try { sessionStorage.setItem(`stick-template-prompted:${sessionId}`, "1"); } catch (_) { }
+          openTemplateModal({ intent: "choose-initial", initialTheme: activeDeckTheme }).then(choice => {
+            if (choice?.theme) applyDeckTheme(choice.theme);
+          });
+        }
+      }
     }
     bootstrapWorkspace();
 
@@ -5038,6 +6026,16 @@
       if (metadata.presentation_stage) presentationStage = metadata.presentation_stage;
       if (presentation.project_id && presentation.project_id !== currentProjectId) {
         currentProjectId = presentation.project_id;
+      }
+      const nextTheme = presentation.theme && Object.keys(presentation.theme).length ? presentation.theme : null;
+      const nextSig = nextTheme ? `${nextTheme.template_id || ""}:${nextTheme.mode || ""}:${nextTheme.accent || ""}` : "";
+      if (nextSig !== lastAppliedThemeSig) {
+        lastAppliedThemeSig = nextSig;
+        activeDeckTheme = nextTheme;
+        lastRenderedSlideId = null;
+        lastThumbListSignature = "";
+        lastRenderedCoverKey = null;
+        updateTemplateChromeUI();
       }
     }
 
@@ -5328,15 +6326,17 @@
       });
     }
 
-    async function createSession() {
+    async function createSession(theme = null) {
       if (sessionId) return sessionId;
       if (createSessionPromise) return createSessionPromise;
       createSessionPromise = (async () => {
         const browserLanguage = (navigator.language || "en").toLowerCase();
+        const reqBody = { output_language: browserLanguage };
+        if (theme) reqBody.theme = theme;
         const response = await fetch("/session", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ output_language: browserLanguage }),
+          body: JSON.stringify(reqBody),
         });
         if (response.status === 401) {
           window.location.assign("/login");
@@ -5944,7 +6944,7 @@
           currentProjectId = result.project_id;
         }
         await refreshPresentation(Boolean(result.scene_updated));
-        await refreshProjectsList();
+        if (!isGuestMode) refreshProjectsList().catch(() => { });
         updateSaveIndicator(defaultSaveLabel(), isGuestMode && guestExportsRemaining <= 0 ? "warn" : "ready");
         if (!isLive) setConnection("disconnected", "Ready");
         updateGenerationStatus();
@@ -6020,7 +7020,8 @@
     }
 
     function slidesSignature(slides, currentIndex) {
-      return `${currentIndex}::` + slides.map(s => `${s.id}:${s.status}:${s.component}:${s.props?.title || ""}:${s.props?.hero_image_url || ""}`).join("|");
+      const themeSig = activeDeckTheme ? `${activeDeckTheme.template_id}:${activeDeckTheme.mode}:${activeDeckTheme.accent}` : "default";
+      return `${currentIndex}::${themeSig}::` + slides.map(s => `${s.id}:${s.status}:${s.component}:${s.props?.accent || ""}:${s.props?.title || ""}:${s.props?.hero_image_url || ""}`).join("|");
     }
 
     async function confirmAndDeleteSlide(index) {
@@ -6182,7 +7183,7 @@
     }
 
     function showCoverSlide(slide, animate) {
-      const coverKey = `${slide.id}:${slide.props?.tagline || ""}`;
+      const coverKey = `${slide.id}:${slide.props?.tagline || ""}:${lastAppliedThemeSig}`;
       const existingCover = stageCanvas.querySelector(".scene-cover");
       if (lastRenderedSlideId === slide.id && lastRenderedCoverKey === coverKey && existingCover) {
         const status = existingCover.querySelector(".cover-await");
@@ -6208,7 +7209,7 @@
     }
 
     function showSlide(slide, animate) {
-      const contentKey = `${slide.id}:${slide.component}:${slide.props?.title || ""}:${slide.props?.subtitle || ""}:${JSON.stringify(slide.props?.card_items || slide.props?.cards || [])}:${slide.props?.hero_image_url || ""}:${slide.props?.hero_image_status || ""}`;
+      const contentKey = `${slide.id}:${slide.component}:${slide.props?.title || ""}:${slide.props?.subtitle || ""}:${JSON.stringify(slide.props?.card_items || slide.props?.cards || [])}:${slide.props?.hero_image_url || ""}:${slide.props?.hero_image_status || ""}:${slide.props?.accent || ""}:${lastAppliedThemeSig}`;
       const isNewSlide = slide.id !== lastRenderedSlideId;
       const contentChanged = contentKey !== lastRenderedBackgroundKey;
       if (!isNewSlide && !contentChanged && stageCanvas.querySelector(".scene-layer")) {
@@ -6396,10 +7397,31 @@
       return renderer(fitSceneProps(scene?.props || {}));
     }
 
+    function applyThemeVariables(layer, themeObj, accentToken) {
+      const resolved = themeObj && themeObj.colors ? themeObj : activeDeckTheme;
+      if (!resolved?.colors) return;
+      const c = resolved.colors;
+      const accentHex = resolved.accent_hex || ACCENT_HEX[accentToken] || ACCENT_HEX.sky;
+      if (c.bg) layer.style.setProperty("--slide-bg", c.bg);
+      if (c.title) layer.style.setProperty("--slide-title", c.title);
+      if (c.subtitle) layer.style.setProperty("--slide-subtitle", c.subtitle);
+      if (c.card_bg) layer.style.setProperty("--slide-card-bg", c.card_bg);
+      if (c.card_border) layer.style.setProperty("--slide-card-border", c.card_border);
+      if (c.muted) layer.style.setProperty("--slide-muted", c.muted);
+      if (c.placeholder_bg) layer.style.setProperty("--slide-placeholder-bg", c.placeholder_bg);
+      if (c.placeholder_border) layer.style.setProperty("--slide-placeholder-border", c.placeholder_border);
+      layer.style.setProperty("--accent", accentHex);
+      layer.style.setProperty("--pipe-dot-fg", resolved.mode === "dark" && resolved.accent === "noir" ? "#090A0D" : "#FFFFFF");
+      layer.dataset.themeMode = resolved.mode || "light";
+    }
+
     function sceneLayer(props) {
       const layer = document.createElement("article");
       const imageryClass = props.hero_image_status === "generating" ? "is-imagery-pending" : "";
-      layer.className = `scene-layer scene-editorial ${ACCENTS[props.accent] || "accent-sky"} ${imageryClass}`.trim();
+      const resolvedTheme = props.deck_theme || activeDeckTheme;
+      const effectiveAccent = resolvedTheme?.accent || props.accent;
+      layer.className = `scene-layer scene-editorial ${ACCENTS[effectiveAccent] || "accent-sky"} ${imageryClass}`.trim();
+      applyThemeVariables(layer, resolvedTheme, effectiveAccent);
       const noise = document.createElement("div");
       noise.className = "scene-noise";
       const content = document.createElement("div");
@@ -6509,9 +7531,18 @@
 
     function CoverScene(props) {
       const layer = document.createElement("article");
-      layer.className = "scene-layer scene-cover accent-lime";
+      const resolvedTheme = props.deck_theme || activeDeckTheme;
+      const effectiveAccent = resolvedTheme?.accent || "lime";
+      layer.className = `scene-layer scene-cover ${ACCENTS[effectiveAccent] || "accent-lime"}`.trim();
+      applyThemeVariables(layer, resolvedTheme, effectiveAccent);
       const frame = document.createElement("div");
       frame.className = "cover-frame";
+      if (resolvedTheme) {
+        const badge = document.createElement("div");
+        badge.className = "cover-theme-chip";
+        badge.innerHTML = `<i></i><span>${resolvedTheme.template_name || "Template"} · ${resolvedTheme.mode === "dark" ? "Dark" : "Light"}</span>`;
+        frame.append(badge);
+      }
       const art = document.createElement("img");
       art.className = "cover-art";
       art.src = "/static/welcome-cover.svg";

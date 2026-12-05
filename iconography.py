@@ -12,8 +12,11 @@ ICON_NAMES = [
 ACCENT_COLORS = {
     "ember": "#FF6B4A",
     "lime": "#B8F26A",
-    "sky": "#6EC8FF",
+    "sky": "#38BDF8",
     "violet": "#A98BFF",
+    "emerald": "#10B981",
+    "indigo": "#6366F1",
+    "noir": "#111827",
 }
 
 DEFAULT_ACCENT = "sky"

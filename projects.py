@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
-from threading import Lock, local
+from threading import Lock
 from uuid import UUID, uuid4
 
 try:
@@ -16,7 +16,8 @@ except ImportError:
     psycopg = None
     Jsonb = None
 
-from config import DATABASE_TIMEOUT_SECONDS, DATABASE_URL, PRESENTATION_ARTIFACT_DIR
+from config import DATABASE_URL, PRESENTATION_ARTIFACT_DIR
+from db_pool import get_postgres_pool
 from presentation_cover import is_cover_scene
 from rendering import render_scene
 from session import new_presentation_state
@@ -82,14 +83,15 @@ def build_thumbnail_scene(
 ) -> dict | None:
     if not state:
         return None
+    deck_theme = state.get("theme") or None
     current = state.get("current_scene")
     if current and not is_cover_scene(current):
-        return render_scene(current, session_id=session_id, scene_images=scene_images, scene_image_status=scene_image_status)
+        return render_scene(current, session_id=session_id, scene_images=scene_images, scene_image_status=scene_image_status, theme=deck_theme)
     completed = [s for s in (state.get("completed_scenes") or []) if not is_cover_scene(s)]
     if completed:
-        return render_scene(completed[-1], session_id=session_id, scene_images=scene_images, scene_image_status=scene_image_status)
+        return render_scene(completed[-1], session_id=session_id, scene_images=scene_images, scene_image_status=scene_image_status, theme=deck_theme)
     if current:
-        return render_scene(current, session_id=session_id)
+        return render_scene(current, session_id=session_id, theme=deck_theme)
     return None
 
 
@@ -105,7 +107,7 @@ def _project_summary(record: dict) -> dict:
         "stage": record.get("stage", "introduction"),
         "session_id": record.get("session_id", ""),
         "thumbnail_scene": deepcopy(record.get("thumbnail_scene")),
-        "transcript_count": len(record.get("transcript_history") or []),
+        "transcript_count": int(record["transcript_count"]) if "transcript_count" in record else len(record.get("transcript_history") or []),
         "created_at": created_at.isoformat() if isinstance(created_at, datetime) else str(created_at),
         "updated_at": updated_at.isoformat() if isinstance(updated_at, datetime) else str(updated_at),
     }
@@ -233,43 +235,16 @@ class PostgresProjectRepository(ProjectRepository):
 
     _init_lock = Lock()
     _initialized_urls: set[str] = set()
-    _thread_conns = local()
 
     def __init__(self, database_url: str | None = None):
         self.database_url = database_url or DATABASE_URL
         if not self.database_url or psycopg is None or Jsonb is None:
             raise RuntimeError("PostgreSQL project storage is not configured")
+        self._pool = get_postgres_pool(self.database_url)
         self.initialize()
 
-    def _get_conn(self):
-        pool = getattr(self._thread_conns, "conns", None)
-        if pool is None:
-            pool = {}
-            self._thread_conns.conns = pool
-        conn = pool.get(self.database_url)
-        if conn is None or conn.closed or getattr(conn, "broken", False):
-            conn = psycopg.connect(self.database_url, connect_timeout=DATABASE_TIMEOUT_SECONDS, autocommit=True)
-            pool[self.database_url] = conn
-        return conn
-
-    def _drop_conn(self) -> None:
-        pool = getattr(self._thread_conns, "conns", None) or {}
-        conn = pool.pop(self.database_url, None)
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
-
     def _run_with_conn(self, operation):
-        for attempt in range(2):
-            conn = self._get_conn()
-            try:
-                return operation(conn)
-            except psycopg.OperationalError:
-                self._drop_conn()
-                if attempt == 1:
-                    raise
+        return self._pool.run_with_conn(operation)
 
     def initialize(self) -> None:
         with self._init_lock:
@@ -304,7 +279,9 @@ class PostgresProjectRepository(ProjectRepository):
     def list_projects(self, user_id: str) -> list[dict]:
         query = """
             SELECT id, user_id, title, custom_title, slide_count, stage, session_id,
-                   presentation_state, transcript_history, thumbnail_scene, created_at, updated_at
+                   thumbnail_scene,
+                   jsonb_array_length(COALESCE(transcript_history, '[]'::jsonb)) AS transcript_count,
+                   created_at, updated_at
             FROM saved_projects
             WHERE user_id = %s
             ORDER BY updated_at DESC
@@ -313,7 +290,22 @@ class PostgresProjectRepository(ProjectRepository):
         def _list(conn):
             with conn.cursor() as cur:
                 cur.execute(query, (user_id,))
-                return [self._row_to_record(row) for row in cur.fetchall()]
+                return [
+                    {
+                        "id": str(row[0]),
+                        "user_id": row[1],
+                        "title": row[2],
+                        "custom_title": bool(row[3]),
+                        "slide_count": int(row[4]),
+                        "stage": row[5],
+                        "session_id": row[6] or "",
+                        "thumbnail_scene": row[7],
+                        "transcript_count": int(row[8] or 0),
+                        "created_at": row[9],
+                        "updated_at": row[10],
+                    }
+                    for row in cur.fetchall()
+                ]
 
         return self._run_with_conn(_list)
 
@@ -515,8 +507,9 @@ class ProjectManager:
         scene_images: dict[str, str] | None = None,
         scene_image_status: dict[str, str] | None = None,
         title: str | None = None,
+        existing_record: dict | None = None,
     ) -> dict | None:
-        existing = self.repository.get_project(project_id, user_id)
+        existing = existing_record if existing_record is not None else self.repository.get_project(project_id, user_id)
         if not existing:
             return None
         now = _utc_now()

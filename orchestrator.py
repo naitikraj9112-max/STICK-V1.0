@@ -19,6 +19,7 @@ from presentation_generator import PresentationGenerator
 from presentation_generator.scene_images import build_scene_image_map
 from presentation_context import build_presentation_context
 from presentation_cover import is_cover_scene
+from presentation_themes import normalize_theme
 from semantic_detector import SemanticDetector
 from session import new_presentation_state
 from realtime_director import normalize_realtime_payload
@@ -63,9 +64,11 @@ class PresentationOrchestrator:
         self.live_imagery.set_on_image_ready(self._on_live_image_ready)
         self.presentation_generator.scene_image_resolver = self._scene_image_map_for_export
         if session_id is not None:
-            self.memory_manager.clear_session()
             if type(self.memory_manager.repository).__name__ == "PostgresMemoryRepository":
+                self.memory_manager._working_cache = {}
                 Thread(target=self._warm_memory, daemon=True).start()
+            else:
+                self.memory_manager.clear_session()
         self.last_transcript = ""
         self._transcript_buffer = ""
         self._lock = RLock()
@@ -119,6 +122,39 @@ class PresentationOrchestrator:
                 "scene_id": scene_id,
                 "remaining_count": remaining_count,
             }
+
+    def apply_theme(self, raw_theme: dict | str | None) -> dict:
+        """Apply a deck template/color theme across all slides and refresh exports."""
+        with self._lock:
+            normalized = normalize_theme(raw_theme)
+            self.presentation_state["theme"] = normalized
+            scenes = list(self.presentation_state.get("completed_scenes") or [])
+            current = self.presentation_state.get("current_scene")
+            if current is not None:
+                scenes.append(current)
+            substantive_count = 0
+            for scene in scenes:
+                if not isinstance(scene, dict):
+                    continue
+                content = scene.get("content")
+                if isinstance(content, dict):
+                    content["accent"] = normalized["accent"]
+                if not is_cover_scene(scene):
+                    substantive_count += 1
+            if substantive_count > 0:
+                self._schedule_async_generation(
+                    "theme_change",
+                    deepcopy(self.presentation_state),
+                    f"theme-{normalized['template_id']}",
+                )
+            LOGGER.info(
+                "[%s] applied theme template=%s mode=%s accent=%s",
+                self.session_id,
+                normalized["template_id"],
+                normalized["mode"],
+                normalized["accent"],
+            )
+            return deepcopy(normalized)
 
     def _apply_realtime_scene(self, scene_update: dict, call_id: str | None) -> dict:
         correlation_id = call_id or str(uuid4())

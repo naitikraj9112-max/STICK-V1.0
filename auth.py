@@ -10,7 +10,8 @@ import json
 import logging
 import re
 import secrets
-from threading import Lock, local
+from threading import Lock
+import time
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -32,6 +33,7 @@ from config import (
     GOOGLE_REDIRECT_URI,
     PRESENTATION_PORT,
 )
+from db_pool import get_postgres_pool
 
 LOGGER = logging.getLogger(__name__)
 
@@ -273,43 +275,19 @@ class PostgresAuthRepository(AuthRepository):
 
     _init_lock = Lock()
     _initialized_urls: set[str] = set()
-    _thread_conns = local()
+    _session_cache_lock = Lock()
+    _session_cache: dict[tuple[str, str], tuple[float, datetime, dict]] = {}
+    _SESSION_CACHE_TTL_SECONDS = 15.0
 
     def __init__(self, database_url: str | None = None):
         self.database_url = database_url or DATABASE_URL
         if not self.database_url or psycopg is None:
             raise RuntimeError("PostgreSQL auth storage is not configured")
+        self._pool = get_postgres_pool(self.database_url)
         self.initialize()
 
-    def _get_conn(self):
-        pool = getattr(self._thread_conns, "conns", None)
-        if pool is None:
-            pool = {}
-            self._thread_conns.conns = pool
-        conn = pool.get(self.database_url)
-        if conn is None or conn.closed or getattr(conn, "broken", False):
-            conn = psycopg.connect(self.database_url, connect_timeout=DATABASE_TIMEOUT_SECONDS, autocommit=True)
-            pool[self.database_url] = conn
-        return conn
-
-    def _drop_conn(self) -> None:
-        pool = getattr(self._thread_conns, "conns", None) or {}
-        conn = pool.pop(self.database_url, None)
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
-
     def _run_with_conn(self, operation):
-        for attempt in range(2):
-            conn = self._get_conn()
-            try:
-                return operation(conn)
-            except psycopg.OperationalError:
-                self._drop_conn()
-                if attempt == 1:
-                    raise
+        return self._pool.run_with_conn(operation)
 
     def initialize(self) -> None:
         with self._init_lock:
@@ -530,6 +508,16 @@ class PostgresAuthRepository(AuthRepository):
         self._run_with_conn(_create)
 
     def get_user_by_session(self, token_hash: str) -> dict | None:
+        cache_key = (self.database_url, token_hash)
+        now_mono = time.monotonic()
+        with self._session_cache_lock:
+            cached = self._session_cache.get(cache_key)
+            if cached:
+                cached_until, session_exp, cached_user = cached
+                if now_mono < cached_until and _utc_now() < session_exp:
+                    return dict(cached_user)
+                self._session_cache.pop(cache_key, None)
+
         query = """
             SELECT u.id, u.google_sub, u.email, u.name, u.avatar_url, u.auth_provider, s.expires_at
             FROM auth_sessions s
@@ -549,7 +537,7 @@ class PostgresAuthRepository(AuthRepository):
         if expires_at <= _utc_now():
             self.delete_session(token_hash)
             return None
-        return {
+        user = {
             "id": str(row[0]),
             "google_sub": row[1],
             "email": row[2],
@@ -557,8 +545,20 @@ class PostgresAuthRepository(AuthRepository):
             "avatar_url": row[4],
             "auth_provider": row[5],
         }
+        with self._session_cache_lock:
+            self._session_cache[cache_key] = (
+                time.monotonic() + self._SESSION_CACHE_TTL_SECONDS,
+                expires_at,
+                dict(user),
+            )
+            if len(self._session_cache) > 512:
+                self._session_cache.clear()
+        return user
 
     def delete_session(self, token_hash: str) -> None:
+        with self._session_cache_lock:
+            self._session_cache.pop((self.database_url, token_hash), None)
+
         def _delete(conn):
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM auth_sessions WHERE token_hash = %s", (token_hash,))

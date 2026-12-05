@@ -5,7 +5,7 @@ unaware that the current implementation is Neon PostgreSQL.
 """
 
 from abc import ABC, abstractmethod
-from threading import Lock, local
+from threading import Lock
 
 try:
     import psycopg
@@ -15,11 +15,11 @@ except ImportError:  # Allows the presentation to start in fallback mode before 
     Jsonb = None
 
 from config import DATABASE_TIMEOUT_SECONDS, DATABASE_URL
+from db_pool import get_postgres_pool
 from memory.models import MemoryRecord, MemoryScope
 
 _INIT_LOCK = Lock()
 _INITIALIZED_URLS: set[str] = set()
-_THREAD_CONNS = local()
 
 
 class MemoryRepositoryError(RuntimeError):
@@ -60,6 +60,7 @@ class PostgresMemoryRepository(MemoryRepository):
         self.database_url = database_url or DATABASE_URL
         if not self.database_url or psycopg is None:
             raise MemoryRepositoryError("PostgreSQL memory is not configured")
+        self._pool = get_postgres_pool(self.database_url)
         if initialize_schema:
             self.initialize()
 
@@ -188,35 +189,8 @@ class PostgresMemoryRepository(MemoryRepository):
         except Exception as error:
             raise MemoryRepositoryError("PostgreSQL memory write failed") from error
 
-    def _get_conn(self):
-        pool = getattr(_THREAD_CONNS, "conns", None)
-        if pool is None:
-            pool = {}
-            _THREAD_CONNS.conns = pool
-        conn = pool.get(self.database_url)
-        if conn is None or conn.closed or getattr(conn, "broken", False):
-            conn = psycopg.connect(self.database_url, connect_timeout=DATABASE_TIMEOUT_SECONDS, autocommit=True)
-            pool[self.database_url] = conn
-        return conn
-
-    def _drop_conn(self) -> None:
-        pool = getattr(_THREAD_CONNS, "conns", None) or {}
-        conn = pool.pop(self.database_url, None)
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
-
     def _run_with_conn(self, operation):
-        for attempt in range(2):
-            conn = self._get_conn()
-            try:
-                return operation(conn)
-            except psycopg.OperationalError:
-                self._drop_conn()
-                if attempt == 1:
-                    raise
+        return self._pool.run_with_conn(operation)
 
     def _connect(self):
         # Kept for compatibility; callers use _run_with_conn for thread-local connection reuse.

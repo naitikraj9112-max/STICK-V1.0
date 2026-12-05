@@ -12,8 +12,19 @@ from multimedia.video_renderer import resolve_ffmpeg_executable
 from multimedia.workspace import MediaWorkspace
 from presentation_generator.slide_paths import resolve_scene_svg
 from presentation_generator.visual_strategy import resolve_visual_plan
+from presentation_themes import normalize_theme
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _hex_to_rgb(hex_color: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+    cleaned = str(hex_color or "").strip().lstrip("#")
+    if len(cleaned) != 6:
+        return fallback
+    try:
+        return (int(cleaned[0:2], 16), int(cleaned[2:4], 16), int(cleaned[4:6], 16))
+    except ValueError:
+        return fallback
 
 
 class VideoComposer:
@@ -172,15 +183,35 @@ class VideoComposer:
 
             content = scene.get("content") or {}
             plan = resolve_visual_plan(scene)
-            accent_rgb = {
-                "ember": (255, 107, 74),
-                "lime": (110, 175, 40),
-                "sky": (14, 165, 233),
-                "violet": (139, 92, 246),
-            }.get(content.get("accent", "sky"), (14, 165, 233))
+            deck_theme = normalize_theme(scene.get("theme") or content.get("deck_theme")) if (scene.get("theme") or content.get("deck_theme")) else None
+            if deck_theme:
+                colors = deck_theme["colors"]
+                bg_rgb = _hex_to_rgb(colors["bg"], (250, 250, 250))
+                title_rgb = _hex_to_rgb(colors["title"], (17, 24, 39))
+                sub_rgb = _hex_to_rgb(colors["subtitle"], (75, 85, 99))
+                card_bg_rgb = _hex_to_rgb(colors["card_bg"], (255, 255, 255))
+                card_border_rgb = _hex_to_rgb(colors["card_border"], (229, 231, 235))
+                muted_rgb = _hex_to_rgb(colors["muted"], (107, 114, 128))
+                accent_rgb = _hex_to_rgb(deck_theme["accent_hex"], (14, 165, 233))
+            else:
+                bg_rgb = (250, 250, 250)
+                title_rgb = (17, 24, 39)
+                sub_rgb = (75, 85, 99)
+                card_bg_rgb = (255, 255, 255)
+                card_border_rgb = (229, 231, 235)
+                muted_rgb = (107, 114, 128)
+                accent_rgb = {
+                    "ember": (255, 107, 74),
+                    "lime": (110, 175, 40),
+                    "sky": (14, 165, 233),
+                    "violet": (139, 92, 246),
+                    "emerald": (16, 185, 129),
+                    "indigo": (99, 102, 241),
+                    "noir": (17, 24, 39),
+                }.get(content.get("accent", "sky"), (14, 165, 233))
 
             png_path.parent.mkdir(parents=True, exist_ok=True)
-            image = Image.new("RGB", (1280, 720), color=(250, 250, 250))
+            image = Image.new("RGB", (1280, 720), color=bg_rgb)
             draw = ImageDraw.Draw(image)
             draw.rectangle([0, 0, 1280, 6], fill=accent_rgb)
 
@@ -197,7 +228,7 @@ class VideoComposer:
                         draw.rounded_rectangle(
                             [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height],
                             radius=16,
-                            outline=(229, 231, 235),
+                            outline=card_border_rgb,
                             width=2,
                         )
                 except Exception:
@@ -212,10 +243,10 @@ class VideoComposer:
                 if eyebrow:
                     draw.text((96, y), eyebrow[:48], fill=accent_rgb, font=_font(16))
                     y += 26
-                draw.text((96, y), title[:60], fill=(17, 24, 39), font=_font(34))
+                draw.text((96, y), title[:60], fill=title_rgb, font=_font(34))
                 y += 42
                 if subtitle:
-                    draw.text((96, y), subtitle[:95], fill=(75, 85, 99), font=_font(20))
+                    draw.text((96, y), subtitle[:95], fill=sub_rgb, font=_font(20))
                 image.save(png_path)
                 return str(png_path) if png_path.is_file() else ""
 
@@ -226,12 +257,12 @@ class VideoComposer:
                 draw.text((96, y), eyebrow[:48], fill=accent_rgb, font=_font(16))
                 y += 32
             for line in textwrap.wrap(title, width=header_wrap)[:3]:
-                draw.text((96, y), line, fill=(17, 24, 39), font=_font(40))
+                draw.text((96, y), line, fill=title_rgb, font=_font(40))
                 y += 50
             if subtitle:
                 y += 10
                 for line in textwrap.wrap(subtitle, width=sub_wrap)[:3]:
-                    draw.text((96, y), line, fill=(75, 85, 99), font=_font(22))
+                    draw.text((96, y), line, fill=sub_rgb, font=_font(22))
                     y += 32
 
             cards = content.get("card_items") or [{"title": c, "body": ""} for c in (content.get("cards") or [])]
@@ -240,22 +271,23 @@ class VideoComposer:
                 py = max(y + 44, 340)
                 count = min(len(cards), 5)
                 span = 960 // max(count, 1)
+                dot_fg = bg_rgb if sum(accent_rgb) > 540 else (255, 255, 255)
                 for idx, item in enumerate(cards[:count]):
                     cx = 160 + idx * span
                     if idx < count - 1:
                         draw.line([cx + 32, py, 160 + (idx + 1) * span - 32, py], fill=accent_rgb, width=4)
                     draw.ellipse([cx - 28, py - 28, cx + 28, py + 28], fill=accent_rgb)
-                    draw.text((cx - 5, py - 10), str(idx + 1), fill=(255, 255, 255), font=_font(18))
+                    draw.text((cx - 5, py - 10), str(idx + 1), fill=dot_fg, font=_font(18))
                     step_lines = textwrap.wrap(str(item.get("title", "")), width=16)[:2]
                     for line_idx, line in enumerate(step_lines):
-                        draw.text((cx - 64, py + 44 + line_idx * 22), line, fill=(17, 24, 39), font=_font(16))
+                        draw.text((cx - 64, py + 44 + line_idx * 22), line, fill=title_rgb, font=_font(16))
             elif metrics:
                 y = max(y + 28, 320)
                 for idx, metric in enumerate(metrics[:4]):
                     x = 96 + idx * 276
-                    draw.rounded_rectangle([x, y, x + 252, y + 170], radius=14, fill=(255, 255, 255), outline=(229, 231, 235), width=2)
+                    draw.rounded_rectangle([x, y, x + 252, y + 170], radius=14, fill=card_bg_rgb, outline=card_border_rgb, width=2)
                     draw.text((x + 22, y + 36), str(metric.get("value", "—"))[:10], fill=accent_rgb, font=_font(40))
-                    draw.text((x + 22, y + 106), str(metric.get("label", ""))[:20].upper(), fill=(107, 114, 128), font=_font(15))
+                    draw.text((x + 22, y + 106), str(metric.get("label", ""))[:20].upper(), fill=muted_rgb, font=_font(15))
             elif cards:
                 y = max(y + 24, 304)
                 card_w = 380 if has_visual else 520
@@ -265,13 +297,13 @@ class VideoComposer:
                     row = idx // 2
                     x = 96 + col * gap_x
                     cy = y + row * 158
-                    draw.rounded_rectangle([x, cy, x + card_w, cy + 138], radius=14, fill=(255, 255, 255), outline=(229, 231, 235), width=2)
+                    draw.rounded_rectangle([x, cy, x + card_w, cy + 138], radius=14, fill=card_bg_rgb, outline=card_border_rgb, width=2)
                     draw.rectangle([x, cy, x + card_w, cy + 5], fill=accent_rgb)
-                    draw.text((x + 18, cy + 22), str(card.get("title", ""))[:32], fill=(17, 24, 39), font=_font(19))
+                    draw.text((x + 18, cy + 22), str(card.get("title", ""))[:32], fill=title_rgb, font=_font(19))
                     body_wrap = 38 if has_visual else 50
                     body_lines = textwrap.wrap(str(card.get("body", "")), width=body_wrap)[:2]
                     for b_idx, bline in enumerate(body_lines):
-                        draw.text((x + 18, cy + 56 + b_idx * 22), bline, fill=(107, 114, 128), font=_font(15))
+                        draw.text((x + 18, cy + 56 + b_idx * 22), bline, fill=muted_rgb, font=_font(15))
 
             image.save(png_path)
             return str(png_path) if png_path.is_file() else ""
