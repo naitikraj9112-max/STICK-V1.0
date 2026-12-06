@@ -1,0 +1,379 @@
+/* Shared PWA Install Banner, iOS/Android Install Modal & Mobile Touch Helpers */
+
+.pwa-install-banner {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 140;
+  margin: 0 auto;
+  width: min(460px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px 11px 13px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 20, 26, 0.94);
+  color: #f6f6f4;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+html[data-theme="light"] .pwa-install-banner {
+  border-color: rgba(15, 17, 21, 0.14);
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f1115;
+  box-shadow: 0 18px 44px rgba(15, 17, 21, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.pwa-install-banner.is-top {
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+}
+
+.pwa-install-banner.hidden {
+  display: none !important;
+}
+
+.pwa-install-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  flex-shrink: 0;
+  display: block;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.pwa-install-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.pwa-install-copy strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.pwa-install-copy span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.68);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-theme="light"] .pwa-install-copy span {
+  color: #4b5563;
+}
+
+.pwa-install-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pwa-install-cta {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: #f6f6f4;
+  color: #0b0c10;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-theme="light"] .pwa-install-cta {
+  background: #0f1115;
+  color: #ffffff;
+}
+
+.pwa-install-dismiss {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 14px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-theme="light"] .pwa-install-dismiss {
+  border-color: rgba(15, 17, 21, 0.14);
+  color: #4b5563;
+}
+
+/* Sidebar / Header / Login compact trigger button */
+.pwa-install-nav-btn {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.18));
+  background: var(--bg-surface, rgba(255, 255, 255, 0.06));
+  color: var(--text-primary, #f6f6f4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 180ms ease, border-color 180ms ease;
+}
+
+.pwa-install-nav-btn:hover {
+  background: var(--bg-hover, rgba(255, 255, 255, 0.12));
+}
+
+.pwa-install-nav-btn.hidden,
+.pwa-install-pill-btn.hidden {
+  display: none !important;
+}
+
+.pwa-install-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong, var(--glass-border-strong, rgba(255, 255, 255, 0.2)));
+  background: var(--bg-surface, var(--glass-bg-subtle, rgba(255, 255, 255, 0.08)));
+  color: var(--text-primary, var(--ink, #f6f6f4));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Install Guide Modal (iOS Share -> Add to Home Screen & Android browser fallback) */
+.pwa-guide-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: end center;
+  padding: 16px max(14px, env(safe-area-inset-left, 0px))
+    calc(16px + env(safe-area-inset-bottom, 0px))
+    max(14px, env(safe-area-inset-right, 0px));
+  background: rgba(5, 7, 12, 0.64);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.pwa-guide-backdrop.hidden {
+  display: none !important;
+}
+
+.pwa-guide-card {
+  width: min(440px, 100%);
+  padding: 20px 18px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #13161e;
+  color: #f6f6f4;
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.56);
+  display: grid;
+  gap: 14px;
+}
+
+html[data-theme="light"] .pwa-guide-card {
+  border-color: rgba(15, 17, 21, 0.14);
+  background: #ffffff;
+  color: #0f1115;
+  box-shadow: 0 26px 64px rgba(15, 17, 21, 0.18);
+}
+
+.pwa-guide-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pwa-guide-head img {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+
+.pwa-guide-head-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.pwa-guide-head-text h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.pwa-guide-head-text p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.66);
+}
+
+html[data-theme="light"] .pwa-guide-head-text p {
+  color: #4b5563;
+}
+
+.pwa-guide-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 14px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+html[data-theme="light"] .pwa-guide-close {
+  border-color: rgba(15, 17, 21, 0.12);
+  background: rgba(15, 17, 21, 0.05);
+}
+
+.pwa-guide-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.pwa-guide-step {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+  line-height: 1.38;
+}
+
+html[data-theme="light"] .pwa-guide-step {
+  border-color: rgba(15, 17, 21, 0.09);
+  background: rgba(15, 17, 21, 0.03);
+}
+
+.pwa-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #f6f6f4;
+  color: #0b0c10;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+html[data-theme="light"] .pwa-step-num {
+  background: #0f1115;
+  color: #ffffff;
+}
+
+.pwa-inline-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  padding: 2px 5px;
+  margin: 0 2px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="light"] .pwa-inline-icon {
+  background: rgba(15, 17, 21, 0.08);
+}
+
+.pwa-guide-note {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.26);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.pwa-guide-note.hidden {
+  display: none !important;
+}
+
+.pwa-guide-footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.pwa-guide-btn {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pwa-guide-btn.secondary {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: inherit;
+}
+
+html[data-theme="light"] .pwa-guide-btn.secondary {
+  border-color: rgba(15, 17, 21, 0.16);
+}
+
+.pwa-guide-btn.primary {
+  flex: 1;
+  border: 0;
+  background: #f6f6f4;
+  color: #0b0c10;
+}
+
+html[data-theme="light"] .pwa-guide-btn.primary {
+  background: #0f1115;
+  color: #ffffff;
+}
+
+/* Never show mobile install chrome on non-mobile desktop viewports */
+@media (min-width: 1025px) and (pointer: fine) {
+  .pwa-install-banner,
+  [data-pwa-install-trigger],
+  .pwa-guide-backdrop {
+    display: none !important;
+  }
+}

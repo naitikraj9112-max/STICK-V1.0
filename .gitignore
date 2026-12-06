@@ -46,9 +46,11 @@ artifacts/
 *.png
 *.webp
 !docs/images/**
-!communication/static/**
+!frontend/**
 
 # Local runtime memory (demo/session data)
+backend/memory/session_memory.json
+backend/memory/user_memory.json
 memory/session_memory.json
 memory/user_memory.json
 

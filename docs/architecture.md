@@ -40,8 +40,8 @@ Session lifecycle: `created → connected → active → disconnected → comple
 
 | Module | Responsibility |
 | --- | --- |
-| `communication/static/index.html` | Creates a session, captures microphone audio for Sarvam or browser speech-recognition fallback, and displays scenes and generation status. |
-| `communication/server.py` | Keeps API keys server-side, routes audio clips to Sarvam, relays transcripts, and serves health and presentation output. |
+| `frontend/index.html` | Creates a session, captures microphone audio for Sarvam or browser speech-recognition fallback, and displays scenes and generation status. |
+| `backend/communication/server.py` | Keeps API keys server-side, routes audio clips to Sarvam, relays transcripts, and serves health and presentation output. |
 | `session.py` | Presentation session model and lifecycle helpers. |
 | `session_manager.py` | Registry of sessions; one orchestrator + isolated generator workspace per session. |
 | `orchestrator.py` | Coordinates detector, memory, planner, critic, state manager, generation for one session. |
@@ -55,7 +55,7 @@ Session lifecycle: `created → connected → active → disconnected → comple
 | `state.py` | Factory for new presentation state dicts. |
 | `rendering.py` | Read-only frontend render model. |
 | `presentation_generator/` | Post-commit SVG + PPTX generation via real PPT Master scripts. |
-| `ingestion.py` | Application entrypoint with logging and graceful shutdown. |
+| `backend/ingestion.py` (or repo-root `ingestion.py` wrapper) | Application entrypoint with logging and graceful shutdown. |
 
 ## Image & TTS providers
 
@@ -93,8 +93,8 @@ Frontend
 
 | Module | Responsibility |
 | --- | --- |
-| `communication/static/index.html` | Captures browser speech-recognition results and displays the render model. |
-| `communication/server.py` | Keeps the DeepSeek API key server-side, relays transcripts to the orchestrator, and serves rendering output. |
+| `frontend/index.html` | Captures browser speech-recognition results and displays the render model. |
+| `backend/communication/server.py` | Keeps the DeepSeek API key server-side, relays transcripts to the orchestrator, and serves rendering output. |
 | `orchestrator.py` | Coordinates detector, memory retrieval, planner, critic, state manager, and post-update memory recording. It does not decide scene contents or mutate state itself. |
 | `semantic_detector.py` | Uses its LLM and prompt to decide whether a transcript update warrants planning. |
 | `memory/manager.py` | The high-level, failure-tolerant memory API used by the orchestrator. |

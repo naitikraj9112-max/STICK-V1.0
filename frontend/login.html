@@ -1,0 +1,2550 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description"
+    content="Stick — Speak to build live 16:9 presentations, AI visuals, and editable PowerPoint decks.">
+  <meta name="theme-color" content="#090a0d">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Stick">
+  <title>Stick — Live Voice to PowerPoint</title>
+  <link rel="icon" href="/static/stick-logo.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/pwa-install.css">
+  <script src="/static/config.js"></script>
+  <script>
+    (() => {
+      try {
+        const saved = localStorage.getItem("stick-theme");
+        const preferred = saved === "light" || saved === "dark"
+          ? saved
+          : (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+        document.documentElement.dataset.theme = preferred;
+      } catch (_) {
+        document.documentElement.dataset.theme = "dark";
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&family=Roboto+Mono:wght@400;500&display=swap"
+    rel="stylesheet">
+  <style>
+    :root {
+      --font-display: "Google Sans", "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+      --font-ui: "Google Sans Text", "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, monospace;
+      --ember: #ff5b35;
+      --ember-soft: rgba(255, 91, 53, 0.16);
+      --sky: #38bdf8;
+      --violet: #818cf8;
+      --mint: #34d399;
+      --radius-sm: 12px;
+      --radius-md: 18px;
+      --radius-lg: 26px;
+      --transition: 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg-page: #000000;
+      --bg-mesh-1: rgba(255, 255, 255, 0.045);
+      --bg-mesh-2: rgba(203, 213, 225, 0.03);
+      --bg-mesh-3: rgba(148, 163, 184, 0.02);
+      --glass-bg: rgba(18, 19, 23, 0.72);
+      --glass-bg-strong: rgba(20, 21, 26, 0.86);
+      --glass-bg-subtle: rgba(255, 255, 255, 0.045);
+      --glass-border: rgba(255, 255, 255, 0.085);
+      --glass-border-strong: rgba(255, 255, 255, 0.18);
+      --glass-highlight: rgba(255, 255, 255, 0.08);
+      --glass-shadow: 0 28px 80px rgba(0, 0, 0, 0.78);
+      --ink: rgba(255, 255, 255, 0.94);
+      --text-secondary: rgba(255, 255, 255, 0.64);
+      --text-muted: rgba(255, 255, 255, 0.42);
+      --btn-primary-bg: #0c0d10;
+      --btn-primary-fg: #ffffff;
+      --btn-primary-hover: #1a1c22;
+      --btn-primary-border: rgba(255, 255, 255, 0.20);
+      --input-bg: rgba(12, 13, 16, 0.78);
+      --input-border: rgba(255, 255, 255, 0.14);
+      --alert-bg: rgba(239, 68, 68, 0.14);
+      --alert-border: rgba(248, 113, 113, 0.42);
+      --alert-fg: #fecaca;
+      --logo-filter: invert(1) brightness(1.08);
+    }
+
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg-page: #f6f6f4;
+      --bg-mesh-1: rgba(15, 17, 21, 0.045);
+      --bg-mesh-2: rgba(100, 116, 139, 0.035);
+      --bg-mesh-3: rgba(15, 17, 21, 0.025);
+      --glass-bg: rgba(255, 255, 255, 0.76);
+      --glass-bg-strong: rgba(255, 255, 255, 0.90);
+      --glass-bg-subtle: rgba(15, 17, 21, 0.045);
+      --glass-border: rgba(15, 17, 21, 0.10);
+      --glass-border-strong: rgba(15, 17, 21, 0.20);
+      --glass-highlight: rgba(255, 255, 255, 0.95);
+      --glass-shadow: 0 24px 60px rgba(15, 17, 21, 0.08);
+      --ink: #0f1115;
+      --text-secondary: #434750;
+      --text-muted: #6b7280;
+      --btn-primary-bg: #0c0e14;
+      --btn-primary-fg: #ffffff;
+      --btn-primary-hover: #1d212d;
+      --btn-primary-border: rgba(15, 17, 21, 0.14);
+      --input-bg: rgba(255, 255, 255, 0.85);
+      --input-border: rgba(15, 17, 21, 0.14);
+      --alert-bg: rgba(254, 226, 226, 0.82);
+      --alert-border: rgba(220, 38, 38, 0.30);
+      --alert-fg: #991b1b;
+      --logo-filter: none;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg-page);
+    }
+
+    body {
+      margin: 0;
+      min-height: 100svh;
+      background: var(--bg-page);
+      color: var(--ink);
+      font-family: var(--font-ui);
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+      line-height: 1.55;
+      overflow-x: hidden;
+      transition: background 320ms ease, color 320ms ease;
+    }
+
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--ember);
+      outline-offset: 2px;
+    }
+
+    /* Atmospheric Glasshour Backdrop */
+    .aurora-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .aurora-orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(95px);
+      opacity: 0.9;
+      animation: orbFloat 18s ease-in-out infinite alternate;
+    }
+
+    .aurora-orb.one {
+      width: 52vw;
+      height: 52vw;
+      max-width: 720px;
+      max-height: 720px;
+      top: -12%;
+      left: -8%;
+      background: radial-gradient(circle, var(--bg-mesh-1), transparent 70%);
+    }
+
+    .aurora-orb.two {
+      width: 56vw;
+      height: 56vw;
+      max-width: 780px;
+      max-height: 780px;
+      top: 18%;
+      right: -14%;
+      background: radial-gradient(circle, var(--bg-mesh-2), transparent 70%);
+      animation-delay: -6s;
+    }
+
+    .aurora-orb.three {
+      width: 48vw;
+      height: 48vw;
+      max-width: 680px;
+      max-height: 680px;
+      bottom: -16%;
+      left: 26%;
+      background: radial-gradient(circle, var(--bg-mesh-3), transparent 70%);
+      animation-delay: -11s;
+    }
+
+    @keyframes orbFloat {
+      0% {
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+
+      100% {
+        transform: translate3d(3vw, 2.5vh, 0) scale(1.08);
+      }
+    }
+
+    /* Fixed WebGL 3D Canvas */
+    #webgl-stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Frosted Glasshour Surface Utility */
+    .glass {
+      background: var(--glass-bg);
+      backdrop-filter: blur(26px) saturate(175%);
+      -webkit-backdrop-filter: blur(26px) saturate(175%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+    }
+
+    .glass-strong {
+      background: var(--glass-bg-strong);
+      backdrop-filter: blur(32px) saturate(185%);
+      -webkit-backdrop-filter: blur(32px) saturate(185%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+    }
+
+    /* 3D Loading Preloader */
+    .stick-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: var(--bg-page);
+      transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1), visibility 520ms ease;
+    }
+
+    .stick-loader.is-done {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .loader-card {
+      width: min(380px, 100%);
+      padding: 36px 32px;
+      border-radius: var(--radius-lg);
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .loader-prism-wrap {
+      width: 112px;
+      height: 112px;
+      margin: 0 auto 22px;
+      position: relative;
+      perspective: 700px;
+      display: grid;
+      place-items: center;
+    }
+
+    .loader-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 28px;
+      border: 1.5px solid var(--glass-border-strong);
+      background: linear-gradient(135deg, var(--glass-bg-subtle), transparent);
+      animation: prismSpin 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    }
+
+    .loader-ring.inner {
+      inset: 12px;
+      border-radius: 20px;
+      animation-direction: reverse;
+      animation-duration: 2.0s;
+    }
+
+    .loader-logo {
+      width: 48px;
+      height: 48px;
+      position: relative;
+      z-index: 2;
+      filter: var(--logo-filter);
+      animation: logoFloat 1.6s ease-in-out infinite alternate;
+    }
+
+    @keyframes prismSpin {
+      0% {
+        transform: rotateX(22deg) rotateY(0deg) rotateZ(0deg);
+      }
+
+      50% {
+        transform: rotateX(-18deg) rotateY(180deg) rotateZ(45deg);
+      }
+
+      100% {
+        transform: rotateX(22deg) rotateY(360deg) rotateZ(90deg);
+      }
+    }
+
+    @keyframes logoFloat {
+      0% {
+        transform: translateY(2px) scale(0.96);
+      }
+
+      100% {
+        transform: translateY(-4px) scale(1.04);
+      }
+    }
+
+    .loader-title {
+      margin: 0 0 6px;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+    }
+
+    .loader-sub {
+      margin: 0 0 18px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .loader-bar {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--glass-bg-subtle);
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+
+    .loader-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: inherit;
+      background: var(--ink);
+      transition: width 140ms ease;
+    }
+
+    .loader-skip {
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg-subtle);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 999px;
+    }
+
+    /* Demo Deployment Notice Banner */
+    .demo-banner {
+      position: relative;
+      z-index: 41;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 7px 16px;
+      margin-bottom: 10px;
+      background: rgba(251, 191, 36, 0.085);
+      border-bottom: 1px solid rgba(251, 191, 36, 0.22);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      text-align: center;
+      line-height: 1.35;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    html[data-theme="light"] .demo-banner {
+      background: rgba(180, 83, 9, 0.075);
+      border-bottom-color: rgba(180, 83, 9, 0.20);
+      color: #434750;
+    }
+
+    .demo-banner-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(251, 191, 36, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      color: #fbbf24;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+
+    html[data-theme="light"] .demo-banner-pill {
+      background: rgba(180, 83, 9, 0.12);
+      border-color: rgba(180, 83, 9, 0.28);
+      color: #b45309;
+    }
+
+    .demo-banner-pill::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    /* Top Glass Navbar */
+    .topbar-wrap {
+      position: sticky;
+      top: 14px;
+      z-index: 40;
+      padding: 0 20px;
+    }
+
+    .topbar {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 10px 16px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .brand img {
+      width: 30px;
+      height: 30px;
+      display: block;
+      filter: var(--logo-filter);
+    }
+
+    .brand strong {
+      font-family: var(--font-display);
+      font-size: 17px;
+      letter-spacing: -0.03em;
+      display: block;
+      line-height: 1.1;
+    }
+
+    .brand small {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .nav-links a:hover {
+      color: var(--ink);
+    }
+
+    @media (max-width: 820px) {
+      .nav-links {
+        display: none;
+      }
+    }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg-subtle);
+      font-size: 12px;
+      font-weight: 600;
+      transition: transform var(--transition), background var(--transition);
+    }
+
+    .theme-toggle:hover {
+      transform: translateY(-1px);
+      background: var(--glass-bg);
+    }
+
+    .theme-toggle svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .nav-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--btn-primary-border);
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-fg);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
+      transition: transform var(--transition), background var(--transition), box-shadow var(--transition);
+    }
+
+    .nav-cta:hover {
+      transform: translateY(-1px);
+      background: var(--btn-primary-hover);
+    }
+
+    /* Scroll Morph HUD */
+    .morph-hud {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 30;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      transition: opacity 260ms ease, transform 260ms ease;
+    }
+
+    .morph-hud.is-hidden {
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+    }
+
+    .morph-dots {
+      display: flex;
+      gap: 6px;
+    }
+
+    .morph-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--glass-border-strong);
+      transition: width 260ms ease, background 260ms ease;
+    }
+
+    .morph-dot.is-active {
+      width: 24px;
+      background: var(--ink);
+    }
+
+    @media (max-width: 720px) {
+      .morph-hud {
+        display: none;
+      }
+    }
+
+    /* Main Scroll Content */
+    main.landing-flow {
+      position: relative;
+      z-index: 2;
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 28px 20px 88px;
+    }
+
+    .chapter {
+      min-height: 76svh;
+      display: grid;
+      grid-template-columns: minmax(0, 540px) 1fr;
+      align-items: center;
+      gap: 40px;
+      padding: 76px 0 40px;
+      scroll-margin-top: 84px;
+    }
+
+    .chapter.chapter-hero {
+      min-height: calc(100svh - 90px);
+      padding-top: 28px;
+    }
+
+    @media (max-width: 960px) {
+      .chapter {
+        grid-template-columns: 1fr;
+        min-height: auto;
+        padding: 36px 0;
+      }
+
+      .chapter.chapter-hero {
+        min-height: 78svh;
+      }
+    }
+
+    .story-card {
+      padding: 34px;
+      border-radius: var(--radius-lg);
+    }
+
+    @media (max-width: 600px) {
+      .story-card {
+        padding: 24px;
+      }
+    }
+
+    .eyebrow-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: var(--glass-bg-subtle);
+      border: 1px solid var(--glass-border);
+      color: var(--text-secondary);
+      font-family: var(--font-ui);
+      font-size: 11.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      margin-bottom: 18px;
+    }
+
+    .eyebrow-pill .pulse-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ink);
+      box-shadow: 0 0 8px var(--glass-border-strong);
+    }
+
+    .hero-title {
+      margin: 0 0 16px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: clamp(2.15rem, 4.3vw, 3.5rem);
+      line-height: 1.06;
+      letter-spacing: -0.028em;
+    }
+
+    .gradient-text {
+      color: var(--text-muted);
+    }
+
+    .chapter-title {
+      margin: 0 0 14px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: clamp(1.65rem, 2.9vw, 2.3rem);
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+    }
+
+    .story-lead {
+      margin: 0 0 24px;
+      font-size: 16px;
+      color: var(--text-secondary);
+      line-height: 1.62;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .btn-solid {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-height: 46px;
+      padding: 0 22px;
+      border-radius: 12px;
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-fg);
+      font-weight: 700;
+      font-size: 14px;
+      border: 1px solid var(--btn-primary-border);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26);
+      transition: transform var(--transition), background var(--transition), box-shadow var(--transition);
+    }
+
+    .btn-solid:hover {
+      transform: translateY(-2px);
+      background: var(--btn-primary-hover);
+    }
+
+    .btn-glass {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      min-height: 46px;
+      padding: 0 18px;
+      border-radius: 12px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg-subtle);
+      font-weight: 600;
+      font-size: 14px;
+      transition: transform var(--transition), background var(--transition);
+    }
+
+    .btn-glass:hover {
+      transform: translateY(-2px);
+      background: var(--glass-bg);
+    }
+
+    .morph-preview-strip {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg-subtle);
+    }
+
+    .morph-preview-strip img {
+      width: 30px;
+      height: 30px;
+      filter: var(--logo-filter);
+      flex-shrink: 0;
+    }
+
+    .morph-preview-strip span {
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    @media (max-width: 520px) {
+      .spec-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .spec-tile {
+      padding: 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg-subtle);
+    }
+
+    .spec-tile strong {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .spec-tile p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .stage-caption-inline {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg-subtle);
+    }
+
+    .stage-caption-inline small {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--ember);
+      margin-bottom: 3px;
+    }
+
+    .stage-caption-inline p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    /* Bottom Auth Glasshour Shell */
+    .auth-section {
+      padding-top: 72px;
+      scroll-margin-top: 84px;
+    }
+
+    .auth-shell {
+      display: grid;
+      grid-template-columns: 1fr 1.05fr;
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    @media (max-width: 880px) {
+      .auth-shell {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .auth-showcase {
+      position: relative;
+      padding: 40px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 28px;
+      border-right: 1px solid var(--glass-border);
+      background: var(--glass-bg-subtle);
+    }
+
+    @media (max-width: 880px) {
+      .auth-showcase {
+        border-right: 0;
+        border-bottom: 1px solid var(--glass-border);
+        padding: 28px;
+      }
+    }
+
+    .auth-showcase::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 1px;
+      background: var(--glass-border-strong);
+    }
+
+    .auth-showcase h2 {
+      margin: 0 0 12px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: clamp(1.65rem, 2.9vw, 2.2rem);
+      line-height: 1.12;
+      letter-spacing: -0.024em;
+    }
+
+    .auth-showcase p {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 14.5px;
+    }
+
+    .feature-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 12px;
+    }
+
+    .feature-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    .feature-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ink);
+      margin-top: 8px;
+      flex-shrink: 0;
+      opacity: 0.72;
+    }
+
+    .auth-card {
+      padding: 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    @media (max-width: 880px) {
+      .auth-card {
+        padding: 28px;
+      }
+    }
+
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 5px;
+      border-radius: 12px;
+      background: var(--glass-bg-subtle);
+      border: 1px solid var(--glass-border);
+    }
+
+    .auth-tab {
+      min-height: 38px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-muted);
+      transition: background var(--transition), color var(--transition), box-shadow var(--transition);
+    }
+
+    .auth-tab.is-active {
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-fg);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+    }
+
+    .auth-card h3 {
+      margin: 4px 0 0;
+      font-family: var(--font-display);
+      font-size: 24px;
+      letter-spacing: -0.03em;
+    }
+
+    .auth-sub {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    .alert {
+      padding: 11px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      border: 1px solid var(--alert-border);
+      background: var(--alert-bg);
+      color: var(--alert-fg);
+    }
+
+    .setup-note {
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      line-height: 1.5;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-bg-subtle);
+      color: var(--text-secondary);
+    }
+
+    .setup-note code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--glass-bg);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .email-form {
+      display: grid;
+      gap: 12px;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+
+    .field label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .field input {
+      width: 100%;
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--input-border);
+      background: var(--input-bg);
+      color: var(--ink);
+      font-size: 14px;
+      transition: border-color var(--transition), box-shadow var(--transition);
+    }
+
+    .field input:focus {
+      outline: none;
+      border-color: var(--ink);
+      box-shadow: 0 0 0 3px var(--glass-bg-subtle);
+    }
+
+    .pw-toggle {
+      position: absolute;
+      right: 10px;
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-family: var(--font-mono);
+      padding: 4px 6px;
+    }
+
+    .pw-toggle:hover {
+      color: var(--ink);
+    }
+
+    .btn-email-submit {
+      width: 100%;
+      min-height: 44px;
+      border-radius: 999px;
+      border: 1px solid var(--btn-primary-border);
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-fg);
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
+      transition: transform var(--transition), background var(--transition), box-shadow var(--transition);
+    }
+
+    .btn-email-submit:hover:not(:disabled) {
+      transform: translateY(-1px);
+      background: var(--btn-primary-hover);
+    }
+
+    .btn-email-submit:disabled {
+      opacity: 0.6;
+      cursor: progress;
+    }
+
+    .switch-mode-line {
+      margin: 0;
+      text-align: center;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .switch-mode-btn {
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font-weight: 700;
+      padding: 0 2px;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .divider::before,
+    .divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--glass-border);
+    }
+
+    .btn-google {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      width: 100%;
+      min-height: 44px;
+      padding: 0 18px;
+      border-radius: 999px;
+      border: 1px solid var(--btn-primary-border);
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-fg);
+      font-size: 13.5px;
+      font-weight: 600;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+      transition: transform var(--transition), background var(--transition), box-shadow var(--transition);
+    }
+
+    .btn-google svg {
+      flex-shrink: 0;
+      display: block;
+    }
+
+    .btn-google:hover {
+      background: var(--btn-primary-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-google[aria-disabled="true"] {
+      opacity: 0.55;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .btn-guest {
+      width: 100%;
+      min-height: 42px;
+      padding: 0 16px;
+      border: 1px solid var(--glass-border-strong);
+      border-radius: 999px;
+      background: var(--glass-bg-subtle);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 500;
+      transition: background var(--transition), transform var(--transition);
+    }
+
+    .btn-guest:hover {
+      background: var(--glass-bg);
+      transform: translateY(-1px);
+    }
+
+    .btn-guest:disabled {
+      opacity: 0.55;
+      cursor: progress;
+    }
+
+    .guest-limit-note {
+      margin: -4px 0 0;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .meta-row {
+      margin-top: 4px;
+      padding-top: 14px;
+      border-top: 1px solid var(--glass-border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      .aurora-orb,
+      .loader-ring,
+      .loader-logo {
+        animation: none !important;
+      }
+    }
+
+    /* ── Mobile iOS & Android PWA Optimizations (Desktop >1024px unchanged) ── */
+    @media (max-width: 1024px) {
+      .demo-banner {
+        padding-top: max(7px, env(safe-area-inset-top, 0px));
+        padding-left: max(12px, env(safe-area-inset-left, 0px));
+        padding-right: max(12px, env(safe-area-inset-right, 0px));
+        font-size: 11.5px;
+      }
+
+      .topbar-wrap {
+        padding-top: 4px;
+        padding-left: max(12px, env(safe-area-inset-left, 0px));
+        padding-right: max(12px, env(safe-area-inset-right, 0px));
+      }
+
+      main.landing-flow {
+        padding-left: max(14px, env(safe-area-inset-left, 0px));
+        padding-right: max(14px, env(safe-area-inset-right, 0px));
+        padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+      }
+
+      .chapter {
+        scroll-margin-top: calc(76px + env(safe-area-inset-top, 0px));
+      }
+
+      .field input {
+        font-size: 16px !important;
+        min-height: 46px;
+      }
+
+      .auth-tab,
+      .btn-email-submit,
+      .btn-google,
+      .btn-guest,
+      .theme-toggle,
+      .nav-cta,
+      .pwa-install-pill-btn {
+        min-height: 40px;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .topbar {
+        padding: 8px 10px;
+        gap: 8px;
+      }
+
+      .brand small {
+        display: none;
+      }
+
+      .nav-actions {
+        gap: 6px;
+      }
+
+      .theme-toggle {
+        padding: 7px 10px;
+      }
+
+      .nav-cta {
+        padding: 8px 12px;
+        font-size: 12px;
+      }
+
+      .pwa-install-pill-btn {
+        min-height: 34px;
+        padding: 0 10px;
+        font-size: 11.5px;
+      }
+
+      .auth-showcase,
+      .auth-card {
+        padding: 22px 18px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="aurora-bg" aria-hidden="true">
+    <div class="aurora-orb one"></div>
+    <div class="aurora-orb two"></div>
+    <div class="aurora-orb three"></div>
+  </div>
+
+  <canvas id="webgl-stage" aria-hidden="true"></canvas>
+
+  <!-- 3D Glasshour Loading Intro -->
+  <div class="stick-loader" id="stick-loader" role="status" aria-label="Loading Stick 3D studio">
+    <div class="loader-card glass-strong">
+      <div class="loader-prism-wrap">
+        <div class="loader-ring"></div>
+        <div class="loader-ring inner"></div>
+        <img class="loader-logo" src="/static/stick-logo.svg" alt="Stick logo">
+      </div>
+      <h2 class="loader-title">Stick Live Studio</h2>
+      <p class="loader-sub" id="loader-status">Initializing 3D Ribbon &amp; Deck Shaders…</p>
+      <div class="loader-bar">
+        <div class="loader-fill" id="loader-fill"></div>
+      </div>
+      <button class="loader-skip" id="loader-skip" type="button">Enter Experience</button>
+    </div>
+  </div>
+
+  <!-- Demo Deployment Notice -->
+  <div class="demo-banner" id="demo-banner" role="note" aria-label="Demo deployment notice">
+    <span class="demo-banner-pill">Demo</span>
+    <span>This is a demo deployment currently working on free models — results may vary.</span>
+  </div>
+
+  <!-- Sticky Glasshour Navbar -->
+  <div class="topbar-wrap">
+    <header class="topbar glass">
+      <a class="brand" href="#hero">
+        <img src="/static/stick-logo.svg" alt="Stick">
+        <div>
+          <strong>Stick</strong>
+          <small>Voice → PowerPoint</small>
+        </div>
+      </a>
+      <nav class="nav-links" aria-label="Landing sections">
+        <a href="#hero">Overview</a>
+        <a href="#voice-engine">Voice &amp; AI</a>
+        <a href="#deck-pipeline">PPTX &amp; Video</a>
+        <a href="#memory-workspace">Memory</a>
+        <a href="#auth-section">Account</a>
+      </nav>
+      <div class="nav-actions">
+        <button type="button" class="pwa-install-pill-btn hidden" id="login-pwa-install-btn" data-pwa-install-trigger>
+          <span data-pwa-install-label>Install App</span>
+        </button>
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle light and dark theme"
+          aria-pressed="true">
+          <span id="theme-icon" aria-hidden="true">☀</span>
+          <span id="theme-label">Light mode</span>
+        </button>
+        <a class="nav-cta" href="#auth-section">Sign in / Sign up →</a>
+      </div>
+    </header>
+  </div>
+
+  <div class="morph-hud glass" id="morph-hud" aria-hidden="true">
+    <span id="morph-stage-name">01 · Stick Logo</span>
+    <div class="morph-dots">
+      <span class="morph-dot is-active" data-dot="0"></span>
+      <span class="morph-dot" data-dot="1"></span>
+      <span class="morph-dot" data-dot="2"></span>
+      <span class="morph-dot" data-dot="3"></span>
+    </div>
+  </div>
+
+  <main class="landing-flow">
+    <!-- Chapter 0: Hero -->
+    <section class="chapter chapter-hero" id="hero" data-chapter="0">
+      <div class="story-card glass">
+        <div class="eyebrow-pill">
+          <span class="pulse-dot"></span>
+          <span>Live Presentation Engine</span>
+        </div>
+        <h1 class="hero-title">
+          Speak naturally.<br>
+          <span class="gradient-text">Sculpt decks in real time.</span>
+        </h1>
+        <p class="story-lead">
+          Stick turns live speech or typed thoughts into structured 16:9 presentation slides, custom AI imagery, and
+          native editable PowerPoint files — as you talk.
+        </p>
+        <div class="hero-actions">
+          <a class="btn-solid" href="#auth-section">Start Building Free →</a>
+          <a class="btn-glass" href="#voice-engine">See Logo Morph to Deck ↓</a>
+        </div>
+        <div class="morph-preview-strip">
+          <img src="/static/stick-logo.svg" alt="Stick emblem">
+          <span>Scroll to watch the <strong>3D Stick ribbon</strong> unfold into floating PowerPoint slide
+            geometry.</span>
+        </div>
+        <div class="stage-caption-inline">
+          <small>Stage 01 · Sculptural Emblem</small>
+          <p>The Stick ‘S’ ribbon cradles three live slide plates, waveform bars, and story pixels in WebGL space.</p>
+        </div>
+      </div>
+      <div></div>
+    </section>
+
+    <!-- Chapter 1: Voice & AI Director -->
+    <section class="chapter" id="voice-engine" data-chapter="1">
+      <div class="story-card glass">
+        <div class="eyebrow-pill">
+          <span class="pulse-dot"></span>
+          <span>Sarvam Saaras v4 + DeepSeek Director</span>
+        </div>
+        <h2 class="chapter-title">Your voice, structured with zero prep.</h2>
+        <p class="story-lead">
+          Streaming 16 kHz audio flows through Stick’s WebSocket bridge to Sarvam Saaras v4 with automatic language
+          detection across English, Hindi, and 20+ languages — backed by browser SpeechRecognition and instant typed
+          fallback.
+        </p>
+        <div class="spec-grid">
+          <div class="spec-tile">
+            <strong>Semantic Gate &amp; Critic</strong>
+            <p>Filters filler speech and validates layout clarity before committing slides.</p>
+          </div>
+          <div class="spec-tile">
+            <strong>5 Adaptive Scene Grammars</strong>
+            <p>Automatically chooses Hero, Cards, Pipeline, Metric, or Quote templates.</p>
+          </div>
+        </div>
+        <div class="stage-caption-inline">
+          <small>Stage 02 · Ribbon Expansion</small>
+          <p>As ideas flow, the ribbon unfurls into an orbital stream launching individual 16:9 slide cards.</p>
+        </div>
+      </div>
+      <div></div>
+    </section>
+
+    <!-- Chapter 2: Visuals, PPTX & Video -->
+    <section class="chapter" id="deck-pipeline" data-chapter="2">
+      <div class="story-card glass">
+        <div class="eyebrow-pill">
+          <span class="pulse-dot"></span>
+          <span>Incremental .pptx + AI Visuals</span>
+        </div>
+        <h2 class="chapter-title">Native PowerPoint &amp; MP4 video, built live.</h2>
+        <p class="story-lead">
+          Every scene schedules non-blocking AI artwork (Pollinations, Cloudflare Worker, or Gemini) and compiles
+          validated SVG layouts straight into editable PowerPoint via PPT Master — with optional narration &amp; MP4
+          video export.
+        </p>
+        <div class="spec-grid">
+          <div class="spec-tile">
+            <strong>Editable .pptx Export</strong>
+            <p>Download clean vector shapes, typography, and embedded imagery anytime.</p>
+          </div>
+          <div class="spec-tile">
+            <strong>Narrated Video Pipeline</strong>
+            <p>Synthesize voiceovers with Sarvam Bulbul, Gemini TTS, or Edge TTS into MP4.</p>
+          </div>
+        </div>
+        <div class="stage-caption-inline">
+          <small>Stage 03 · Floating Slide Geometry</small>
+          <p>Hero, Architecture, Metrics, and Card slides fan out into a live interactive 3D presentation arc.</p>
+        </div>
+      </div>
+      <div></div>
+    </section>
+
+    <!-- Chapter 3: Persistent Memory & Projects -->
+    <section class="chapter" id="memory-workspace" data-chapter="3">
+      <div class="story-card glass">
+        <div class="eyebrow-pill">
+          <span class="pulse-dot"></span>
+          <span>Neon PostgreSQL Memory</span>
+        </div>
+        <h2 class="chapter-title">Multi-tab projects that remember every deck.</h2>
+        <p class="story-lead">
+          Every account gets isolated presentation preferences, episodic topic memory, and a visual Projects Gallery
+          persisted in Neon PostgreSQL. Switch tabs, resume any saved deck, or spin up a fresh presentation
+          effortlessly.
+        </p>
+        <div class="spec-grid">
+          <div class="spec-tile">
+            <strong>Auto-Saved Progress</strong>
+            <p>Slides, transcripts, and stage position persist automatically as you speak.</p>
+          </div>
+          <div class="spec-tile">
+            <strong>Resume Anywhere</strong>
+            <p>Pick up existing decks from your glasshour gallery or create a new tab.</p>
+          </div>
+        </div>
+        <div class="stage-caption-inline">
+          <small>Stage 04 · Assembled Deck</small>
+          <p>Floating slides lock neatly into a unified PowerPoint deck ready for your session.</p>
+        </div>
+      </div>
+      <div></div>
+    </section>
+
+    <!-- Bottom Sign Up / Sign In + Google OAuth Section -->
+    <section class="auth-section" id="auth-section" aria-label="Sign up or Sign in">
+      <div class="auth-shell glass-strong">
+        <div class="auth-showcase">
+          <div class="brand">
+            <img src="/static/stick-logo.svg" alt="Stick logo">
+            <div>
+              <strong>Stick</strong>
+              <small>Glasshour Workspace</small>
+            </div>
+          </div>
+          <div>
+            <h2>Ready to build your next presentation?</h2>
+            <p>Create an account with Email or Google to sync your saved projects and memory across Neon PostgreSQL, or
+              jump straight in as a guest.</p>
+          </div>
+          <ul class="feature-list">
+            <li><span class="feature-dot"></span><span>Email &amp; Password accounts stored securely in Neon
+                PostgreSQL</span></li>
+            <li><span class="feature-dot"></span><span>One-click Google OAuth 2.0 Sign Up &amp; Sign In</span></li>
+            <li><span class="feature-dot"></span><span>Persistent saved projects gallery &amp; multi-tab
+                workspace</span></li>
+          </ul>
+        </div>
+
+        <div class="auth-card">
+          <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+            <button class="auth-tab is-active" id="tab-signup" type="button" role="tab" aria-selected="true">Sign
+              up</button>
+            <button class="auth-tab" id="tab-login" type="button" role="tab" aria-selected="false">Sign in</button>
+          </div>
+
+          <div>
+            <h3 id="auth-heading">Create your Stick account</h3>
+            <p class="auth-sub" id="auth-sub">Save your decks, preferences, and slide memory in Neon PostgreSQL.</p>
+          </div>
+
+          <div class="alert hidden" id="auth-error" role="alert"></div>
+
+          <div class="setup-note hidden" id="oauth-setup-hint">
+            <strong>Google OAuth not configured yet.</strong><br>
+            Add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> to <code>STICK/.env</code> and
+            register callback URL <code id="callback-url"></code> in Google Cloud Console.
+          </div>
+
+          <form class="email-form" id="email-auth-form" novalidate>
+            <div class="field" id="name-field">
+              <label for="auth-name">Full name</label>
+              <input id="auth-name" name="name" type="text" autocomplete="name" placeholder="Your name">
+            </div>
+
+            <div class="field">
+              <label for="auth-email">Email address</label>
+              <input id="auth-email" name="email" type="email" autocomplete="email" required
+                placeholder="you@company.com">
+            </div>
+
+            <div class="field">
+              <label for="auth-password">Password</label>
+              <div class="input-wrap">
+                <input id="auth-password" name="password" type="password" autocomplete="new-password" required
+                  placeholder="Minimum 8 characters">
+                <button class="pw-toggle" id="pw-toggle" type="button" aria-label="Show password">Show</button>
+              </div>
+            </div>
+
+            <button class="btn-email-submit" id="email-submit-btn" type="submit">Create account</button>
+          </form>
+
+          <p class="switch-mode-line" id="switch-mode-line">
+            Already have an account? <button class="switch-mode-btn" id="switch-mode-btn" type="button">Log in</button>
+          </p>
+
+          <div class="divider">or</div>
+
+          <a class="btn-google" id="google-btn" href="/auth/google/login">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4"
+                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+              <path fill="#34A853"
+                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+              <path fill="#FBBC05"
+                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+              <path fill="#EA4335"
+                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+            </svg>
+            <span>Continue with Google</span>
+          </a>
+
+          <div class="divider" id="guest-divider">or</div>
+
+          <button class="btn-guest" id="guest-btn" type="button">Continue as Guest</button>
+          <p class="guest-limit-note" id="guest-limit-note">Temporary session · 3 exports limit · No saved memory</p>
+
+          <div class="meta-row">
+            <span id="db-status">Neon: checking…</span>
+            <span id="email-status">Email Auth: ready</span>
+            <span id="oauth-status">Google OAuth: checking…</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /* ── Theme Toggle (Light & Dark Glasshour) ── */
+    const themeToggleBtn = document.getElementById("theme-toggle");
+    const themeIcon = document.getElementById("theme-icon");
+    const themeLabel = document.getElementById("theme-label");
+
+    function applyTheme(theme) {
+      const clean = theme === "light" ? "light" : "dark";
+      document.documentElement.dataset.theme = clean;
+      try { localStorage.setItem("stick-theme", clean); } catch (_) { }
+      themeIcon.textContent = clean === "dark" ? "☀" : "☾";
+      themeLabel.textContent = clean === "dark" ? "Light mode" : "Dark mode";
+      themeToggleBtn.setAttribute("aria-pressed", clean === "dark" ? "true" : "false");
+      if (window.StickPWA) window.StickPWA.syncThemeColor(clean);
+    }
+    applyTheme(document.documentElement.dataset.theme || "dark");
+    themeToggleBtn.addEventListener("click", () => {
+      applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    });
+
+    /* ── 3D Loading Intro ── */
+    const loaderEl = document.getElementById("stick-loader");
+    const loaderFill = document.getElementById("loader-fill");
+    const loaderStatus = document.getElementById("loader-status");
+    const loaderSkip = document.getElementById("loader-skip");
+    let loaderDone = false;
+
+    function dismissLoader() {
+      if (loaderDone) return;
+      loaderDone = true;
+      loaderFill.style.width = "100%";
+      loaderEl.classList.add("is-done");
+    }
+    loaderSkip.addEventListener("click", dismissLoader);
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const hasImmediateAuthIntent = Boolean(urlParams.get("error") || urlParams.get("mode") || window.location.hash === "#auth-section");
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || hasImmediateAuthIntent) {
+      dismissLoader();
+    } else {
+      const steps = [
+        { pct: 32, text: "Loading Stick 3D Ribbon…" },
+        { pct: 68, text: "Synthesizing Glasshour Shaders…" },
+        { pct: 100, text: "Stage Ready" },
+      ];
+      steps.forEach((step, idx) => {
+        window.setTimeout(() => {
+          if (loaderDone) return;
+          loaderFill.style.width = `${step.pct}%`;
+          loaderStatus.textContent = step.text;
+          if (idx === steps.length - 1) window.setTimeout(dismissLoader, 240);
+        }, 180 * (idx + 1));
+      });
+      window.setTimeout(dismissLoader, 1100);
+    }
+
+    /* ── Auth Tabs, Email Signup/Login, Google OAuth & Guest ── */
+    const errorBox = document.getElementById("auth-error");
+    const setupHint = document.getElementById("oauth-setup-hint");
+    const callbackUrl = document.getElementById("callback-url");
+    const googleBtn = document.getElementById("google-btn");
+    const guestBtn = document.getElementById("guest-btn");
+    const guestDivider = document.getElementById("guest-divider");
+    const guestLimitNote = document.getElementById("guest-limit-note");
+    const dbStatus = document.getElementById("db-status");
+    const emailStatus = document.getElementById("email-status");
+    const oauthStatus = document.getElementById("oauth-status");
+
+    const tabSignup = document.getElementById("tab-signup");
+    const tabLogin = document.getElementById("tab-login");
+    const authHeading = document.getElementById("auth-heading");
+    const authSub = document.getElementById("auth-sub");
+    const nameField = document.getElementById("name-field");
+    const nameInput = document.getElementById("auth-name");
+    const emailInput = document.getElementById("auth-email");
+    const passwordInput = document.getElementById("auth-password");
+    const pwToggle = document.getElementById("pw-toggle");
+    const emailSubmitBtn = document.getElementById("email-submit-btn");
+    const switchModeLine = document.getElementById("switch-mode-line");
+    const emailAuthForm = document.getElementById("email-auth-form");
+
+    let authMode = urlParams.get("mode") === "login" ? "login" : "signup";
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.classList.remove("hidden");
+    }
+    function clearError() {
+      errorBox.textContent = "";
+      errorBox.classList.add("hidden");
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode === "login" ? "login" : "signup";
+      clearError();
+      const isLogin = authMode === "login";
+      tabSignup.classList.toggle("is-active", !isLogin);
+      tabLogin.classList.toggle("is-active", isLogin);
+      tabSignup.setAttribute("aria-selected", isLogin ? "false" : "true");
+      tabLogin.setAttribute("aria-selected", isLogin ? "true" : "false");
+      nameField.classList.toggle("hidden", isLogin);
+      passwordInput.setAttribute("autocomplete", isLogin ? "current-password" : "new-password");
+      passwordInput.placeholder = isLogin ? "Enter your password" : "Minimum 8 characters";
+      authHeading.textContent = isLogin ? "Welcome back" : "Create your Stick account";
+      authSub.textContent = isLogin
+        ? "Log in with your email or Google account to resume your saved decks."
+        : "Sign up to save your presentation memory and projects in Neon PostgreSQL.";
+      emailSubmitBtn.textContent = isLogin ? "Log in with Email" : "Create account";
+      switchModeLine.innerHTML = isLogin
+        ? 'Need an account? <button class="switch-mode-btn" id="switch-mode-btn" type="button">Sign up</button>'
+        : 'Already have an account? <button class="switch-mode-btn" id="switch-mode-btn" type="button">Log in</button>';
+      document.getElementById("switch-mode-btn").addEventListener("click", () => {
+        setAuthMode(isLogin ? "signup" : "login");
+      });
+    }
+
+    tabSignup.addEventListener("click", () => setAuthMode("signup"));
+    tabLogin.addEventListener("click", () => setAuthMode("login"));
+    setAuthMode(authMode);
+
+    pwToggle.addEventListener("click", () => {
+      const show = passwordInput.type === "password";
+      passwordInput.type = show ? "text" : "password";
+      pwToggle.textContent = show ? "Hide" : "Show";
+      pwToggle.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    });
+
+    const errParam = urlParams.get("error");
+    if (errParam) {
+      showError(errParam);
+      setAuthMode("login");
+      window.requestAnimationFrame(() => {
+        document.getElementById("auth-section")?.scrollIntoView({ behavior: "auto" });
+      });
+    } else if (urlParams.get("mode") === "login") {
+      window.requestAnimationFrame(() => {
+        document.getElementById("auth-section")?.scrollIntoView({ behavior: "auto" });
+      });
+    }
+
+    const apiBase = String(window.STICK_API_BASE || "").replace(/\/+$/, "");
+    if (apiBase && googleBtn) {
+      googleBtn.href = `${apiBase}/auth/google/login`;
+    }
+    callbackUrl.textContent = `${apiBase || window.location.origin}/auth/google/callback`;
+
+    fetch("/auth/me")
+      .then(r => r.json())
+      .then(info => {
+        if (info.authenticated) {
+          window.location.replace("/");
+          return;
+        }
+        dbStatus.textContent = info.database_backed ? "Neon PostgreSQL: connected" : "Storage: local fallback";
+        emailStatus.textContent = info.email_auth_configured === false ? "Email Auth: off" : "Email Auth: ready";
+        oauthStatus.textContent = info.google_configured ? "Google OAuth: ready" : "Google OAuth: unconfigured";
+        if (!info.google_configured) {
+          setupHint.classList.remove("hidden");
+          googleBtn.setAttribute("aria-disabled", "true");
+        }
+        if (info.auth_required) {
+          guestBtn.classList.add("hidden");
+          guestDivider.classList.add("hidden");
+          guestLimitNote?.classList.add("hidden");
+        }
+      })
+      .catch(() => {
+        dbStatus.textContent = "Neon: offline";
+        oauthStatus.textContent = "Google OAuth: unknown";
+      });
+
+    emailAuthForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      clearError();
+      const email = emailInput.value.trim();
+      const password = passwordInput.value;
+      const name = nameInput.value.trim();
+      if (!email || !email.includes("@")) {
+        showError("Enter a valid email address.");
+        emailInput.focus();
+        return;
+      }
+      if (authMode === "signup" && password.length < 8) {
+        showError("Password must be at least 8 characters long.");
+        passwordInput.focus();
+        return;
+      }
+      if (!password) {
+        showError("Enter your password.");
+        passwordInput.focus();
+        return;
+      }
+      emailSubmitBtn.disabled = true;
+      const prevText = emailSubmitBtn.textContent;
+      emailSubmitBtn.textContent = authMode === "signup" ? "Creating account…" : "Signing in…";
+      try {
+        const endpoint = authMode === "signup" ? "/auth/signup" : "/auth/login";
+        const body = authMode === "signup" ? { name, email, password } : { email, password };
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error?.message || "Authentication failed");
+        }
+        window.location.assign(data.redirect || "/");
+      } catch (error) {
+        showError(error.message);
+        emailSubmitBtn.disabled = false;
+        emailSubmitBtn.textContent = prevText;
+      }
+    });
+
+    googleBtn.addEventListener("click", event => {
+      if (googleBtn.getAttribute("aria-disabled") === "true") {
+        event.preventDefault();
+        setupHint.classList.remove("hidden");
+      }
+    });
+
+    guestBtn.addEventListener("click", async () => {
+      guestBtn.disabled = true;
+      clearError();
+      try {
+        const response = await fetch("/auth/guest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error?.message || "Guest access unavailable");
+        window.location.assign(data.redirect || "/");
+      } catch (error) {
+        showError(error.message);
+        guestBtn.disabled = false;
+      }
+    });
+
+    /* ── Scroll Progress & HUD ── */
+    const morphHud = document.getElementById("morph-hud");
+    const morphStageName = document.getElementById("morph-stage-name");
+    const morphDots = Array.from(document.querySelectorAll(".morph-dot"));
+    const stageLabels = [
+      "01 · Stick Logo",
+      "02 · 3D Ribbon Flow",
+      "03 · Floating Slides",
+      "04 · PowerPoint Deck",
+    ];
+
+    let targetScroll = 0;
+    let smoothScroll = 0;
+    let authSectionVisible = false;
+    let mouseX = 0;
+    let mouseY = 0;
+    let smoothMouseX = 0;
+    let smoothMouseY = 0;
+
+    function syncMorphHudVisibility() {
+      if (morphHud) morphHud.classList.toggle("is-hidden", authSectionVisible || targetScroll > 0.80);
+    }
+
+    function updateScrollTargets() {
+      const doc = document.documentElement;
+      const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
+      targetScroll = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+      const idx = targetScroll < 0.22 ? 0 : targetScroll < 0.52 ? 1 : targetScroll < 0.80 ? 2 : 3;
+      morphStageName.textContent = stageLabels[idx];
+      morphDots.forEach((dot, i) => dot.classList.toggle("is-active", i === idx));
+      syncMorphHudVisibility();
+    }
+    window.addEventListener("scroll", updateScrollTargets, { passive: true });
+    if ("IntersectionObserver" in window && morphHud) {
+      const authSec = document.getElementById("auth-section");
+      if (authSec) {
+        new IntersectionObserver(entries => {
+          authSectionVisible = entries.some(e => e.isIntersecting);
+          syncMorphHudVisibility();
+        }, { threshold: 0.08 }).observe(authSec);
+      }
+    }
+    window.addEventListener("mousemove", event => {
+      mouseX = (event.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      mouseY = (event.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+    }, { passive: true });
+    updateScrollTargets();
+
+    /* ── Self-Contained WebGL 3D Ribbon + Floating Slide Geometry Engine ── */
+    (() => {
+      const canvas = document.getElementById("webgl-stage");
+      const gl = canvas.getContext("webgl", { alpha: true, antialias: true, premultipliedAlpha: true });
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+        const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        if (gl) gl.viewport(0, 0, w, h);
+      }
+      window.addEventListener("resize", resizeCanvas);
+      resizeCanvas();
+
+      /* Matrix helpers */
+      function mat4Identity() {
+        return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+      }
+      function mat4Perspective(fovRad, aspect, near, far) {
+        const f = 1.0 / Math.tan(fovRad / 2);
+        const nf = 1 / (near - far);
+        return new Float32Array([
+          f / aspect, 0, 0, 0,
+          0, f, 0, 0,
+          0, 0, (far + near) * nf, -1,
+          0, 0, 2 * far * near * nf, 0,
+        ]);
+      }
+      function mat4Multiply(a, b) {
+        const out = new Float32Array(16);
+        for (let c = 0; c < 4; c++) {
+          for (let r = 0; r < 4; r++) {
+            out[c * 4 + r] =
+              a[0 * 4 + r] * b[c * 4 + 0] +
+              a[1 * 4 + r] * b[c * 4 + 1] +
+              a[2 * 4 + r] * b[c * 4 + 2] +
+              a[3 * 4 + r] * b[c * 4 + 3];
+          }
+        }
+        return out;
+      }
+      function mat4Model(tx, ty, tz, rx, ry, rz, sx, sy, sz) {
+        const cx = Math.cos(rx), sxr = Math.sin(rx);
+        const cy = Math.cos(ry), syr = Math.sin(ry);
+        const cz = Math.cos(rz), szr = Math.sin(rz);
+        const m = mat4Identity();
+        // Rz * Ry * Rx * S
+        m[0] = (cy * cz) * sx;
+        m[1] = (cy * szr) * sx;
+        m[2] = (-syr) * sx;
+        m[4] = (sxr * syr * cz - cx * szr) * sy;
+        m[5] = (sxr * syr * szr + cx * cz) * sy;
+        m[6] = (sxr * cy) * sy;
+        m[8] = (cx * syr * cz + sxr * szr) * sz;
+        m[9] = (cx * syr * szr - sxr * cz) * sz;
+        m[10] = (cx * cy) * sz;
+        m[12] = tx;
+        m[13] = ty;
+        m[14] = tz;
+        return m;
+      }
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function smoothstep(edge0, edge1, x) {
+        const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3 - 2 * t);
+      }
+
+      function start2DFallback() {
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        function draw2DFallback(now) {
+          const w = canvas.width, h = canvas.height;
+          smoothScroll += (targetScroll - smoothScroll) * 0.08;
+          ctx.clearRect(0, 0, w, h);
+          const isDark = document.documentElement.dataset.theme !== "light";
+          const cx = w * (window.innerWidth > 960 ? 0.72 : 0.5);
+          const cy = h * 0.5;
+          const scale = Math.min(w, h) * 0.0042;
+          const authFade = 1 - smoothstep(0.82, 0.98, smoothScroll) * 0.78;
+          ctx.save();
+          ctx.globalAlpha = authFade;
+          ctx.translate(cx, cy);
+          const morph = smoothstep(0.15, 0.85, smoothScroll);
+          ctx.strokeStyle = isDark ? "rgba(255,255,255,0.72)" : "rgba(15,17,21,0.75)";
+          ctx.lineWidth = 18 * scale * (1 - morph * 0.4);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          for (let i = 0; i <= 40; i++) {
+            const t = i / 40;
+            const sx = Math.sin((t - 0.5) * Math.PI * 2.5) * 32 * scale * (1 + morph * 1.4);
+            const sy = (t - 0.5) * 95 * scale;
+            if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+          for (let s = 0; s < 5; s++) {
+            const spread = morph;
+            const px = (s - 2) * 34 * scale * spread;
+            const py = (s - 2) * 16 * scale * (1 - spread * 0.6) + Math.sin(now * 0.0015 + s) * 8 * scale;
+            const cw = lerp(32, 68, spread) * scale;
+            const ch = lerp(18, 38, spread) * scale;
+            ctx.fillStyle = isDark ? "rgba(22,23,26,0.88)" : "rgba(255,255,255,0.92)";
+            ctx.strokeStyle = isDark ? "rgba(255,255,255,0.34)" : "rgba(15,17,21,0.28)";
+            ctx.lineWidth = 2 * scale;
+            ctx.fillRect(px - cw / 2, py - ch / 2, cw, ch);
+            ctx.strokeRect(px - cw / 2, py - ch / 2, cw, ch);
+          }
+          ctx.restore();
+          requestAnimationFrame(draw2DFallback);
+        }
+        requestAnimationFrame(draw2DFallback);
+      }
+
+      if (!gl) {
+        start2DFallback();
+        return;
+      }
+
+      /* Compile Shaders with error checking */
+      function compile(type, src) {
+        const s = gl.createShader(type);
+        if (!s) return null;
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          gl.deleteShader(s);
+          return null;
+        }
+        return s;
+      }
+      function makeProgram(vsSrc, fsSrc) {
+        const vs = compile(gl.VERTEX_SHADER, vsSrc);
+        const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+        if (!vs || !fs) return null;
+        const p = gl.createProgram();
+        if (!p) return null;
+        gl.attachShader(p, vs);
+        gl.attachShader(p, fs);
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+          gl.deleteProgram(p);
+          return null;
+        }
+        return p;
+      }
+
+      const ribbonVS = `
+          attribute vec3 aPos;
+          attribute vec3 aNormal;
+          attribute float aT;
+          uniform mat4 uProj;
+          uniform mat4 uModel;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          varying float vT;
+          void main() {
+            vec4 world = uModel * vec4(aPos, 1.0);
+            vViewPos = -world.xyz;
+            vNormal = normalize((uModel * vec4(aNormal, 0.0)).xyz);
+            vT = aT;
+            gl_Position = uProj * world;
+          }
+        `;
+      const ribbonFS = `
+          precision mediump float;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          varying float vT;
+          uniform float uTime;
+          uniform float uTheme;
+          uniform float uScroll;
+          uniform float uAlpha;
+          void main() {
+            vec3 n = normalize(vNormal);
+            vec3 v = normalize(vViewPos);
+            vec3 l1 = normalize(vec3(0.6, 0.8, 0.9));
+            vec3 l2 = normalize(vec3(-0.8, -0.3, 0.6));
+            float diff1 = max(dot(n, l1), 0.0);
+            float diff2 = max(dot(n, l2), 0.0);
+            vec3 h = normalize(l1 + v);
+            float spec = pow(max(dot(n, h), 0.0), 42.0);
+            float fresnel = pow(1.0 - max(dot(n, v), 0.0), 2.6);
+
+            vec3 darkA = vec3(0.11, 0.12, 0.15);
+            vec3 darkB = vec3(0.76, 0.79, 0.84);
+            vec3 darkC = vec3(0.42, 0.45, 0.52);
+            vec3 lightA = vec3(0.08, 0.09, 0.11);
+            vec3 lightB = vec3(0.24, 0.27, 0.32);
+            vec3 lightC = vec3(0.52, 0.55, 0.62);
+
+            float wave = 0.5 + 0.5 * sin(vT * 6.2831 - uTime * 0.9 + uScroll * 4.0);
+            vec3 base = mix(
+              mix(lightA, mix(lightB, lightC, wave), 0.35 + 0.45 * uScroll),
+              mix(darkA, mix(darkB, darkC, wave), 0.42 + 0.48 * uScroll),
+              uTheme
+            );
+            vec3 rim = mix(vec3(0.78, 0.82, 0.88), vec3(1.0, 1.0, 1.0), vT);
+            vec3 col = base * (0.42 + 0.78 * diff1 + 0.35 * diff2) + rim * fresnel * 0.75 + vec3(1.0) * spec * 0.82;
+            gl_FragColor = vec4(col, 0.94 * uAlpha);
+          }
+        `;
+
+      const cardVS = `
+          attribute vec3 aPos;
+          attribute vec3 aNormal;
+          attribute vec2 aUv;
+          uniform mat4 uProj;
+          uniform mat4 uModel;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          varying vec2 vUv;
+          void main() {
+            vec4 world = uModel * vec4(aPos, 1.0);
+            vViewPos = -world.xyz;
+            vNormal = normalize((uModel * vec4(aNormal, 0.0)).xyz);
+            vUv = aUv;
+            gl_Position = uProj * world;
+          }
+        `;
+      const cardFS = `
+          precision mediump float;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          varying vec2 vUv;
+          uniform sampler2D uTex;
+          uniform float uAlpha;
+          uniform float uHighlight;
+          void main() {
+            vec3 n = normalize(vNormal);
+            vec3 v = normalize(vViewPos);
+            vec3 l = normalize(vec3(0.5, 0.7, 1.0));
+            float diff = 0.68 + 0.32 * max(dot(n, l), 0.0);
+            float fresnel = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+            vec4 tex = texture2D(uTex, vUv);
+            float edgeX = min(vUv.x, 1.0 - vUv.x);
+            float edgeY = min(vUv.y, 1.0 - vUv.y);
+            float border = 1.0 - smoothstep(0.0, 0.025, min(edgeX, edgeY));
+            vec3 edgeGlow = mix(vec3(0.78, 0.82, 0.88), vec3(1.0, 1.0, 1.0), uHighlight);
+            vec3 col = tex.rgb * diff + edgeGlow * (border * 0.48 + fresnel * 0.24);
+            gl_FragColor = vec4(col, uAlpha);
+          }
+        `;
+
+      const ribbonProg = makeProgram(ribbonVS, ribbonFS);
+      const cardProg = makeProgram(cardVS, cardFS);
+      if (!ribbonProg || !cardProg) {
+        start2DFallback();
+        return;
+      }
+
+      /* Build 16:9 Beveled Slab Geometry (front/back + thickness sides) */
+      function createSlabBuffers(w, h, d) {
+        const hw = w / 2, hh = h / 2, hd = d / 2;
+        const pos = [], norm = [], uv = [], idx = [];
+        function addFace(p0, p1, p2, p3, n) {
+          const base = pos.length / 3;
+          pos.push(...p0, ...p1, ...p2, ...p3);
+          norm.push(...n, ...n, ...n, ...n);
+          uv.push(0, 1, 1, 1, 1, 0, 0, 0);
+          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        }
+        // Front (+Z)
+        addFace([-hw, -hh, hd], [hw, -hh, hd], [hw, hh, hd], [-hw, hh, hd], [0, 0, 1]);
+        // Back (-Z)
+        addFace([hw, -hh, -hd], [-hw, -hh, -hd], [-hw, hh, -hd], [hw, hh, -hd], [0, 0, -1]);
+        // Top (+Y)
+        addFace([-hw, hh, hd], [hw, hh, hd], [hw, hh, -hd], [-hw, hh, -hd], [0, 1, 0]);
+        // Bottom (-Y)
+        addFace([-hw, -hh, -hd], [hw, -hh, -hd], [hw, -hh, hd], [-hw, -hh, hd], [0, -1, 0]);
+        // Right (+X)
+        addFace([hw, -hh, hd], [hw, -hh, -hd], [hw, hh, -hd], [hw, hh, hd], [1, 0, 0]);
+        // Left (-X)
+        addFace([-hw, -hh, -hd], [-hw, -hh, hd], [-hw, hh, hd], [-hw, hh, -hd], [-1, 0, 0]);
+
+        const vboPos = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vboPos);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+
+        const vboNorm = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vboNorm);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(norm), gl.STATIC_DRAW);
+
+        const vboUv = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vboUv);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.STATIC_DRAW);
+
+        const ibo = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+
+        return { vboPos, vboNorm, vboUv, ibo, count: idx.length };
+      }
+
+      const slabMesh = createSlabBuffers(1.6, 0.9, 0.048);
+
+      /* Procedural Dynamic Ribbon Mesh (morphs between Stick 'S' logo and sweeping 3D wave) */
+      const SEGMENTS = 96;
+      const RING_VERTS = 8;
+      const ribbonPosData = new Float32Array((SEGMENTS + 1) * RING_VERTS * 3);
+      const ribbonNormData = new Float32Array((SEGMENTS + 1) * RING_VERTS * 3);
+      const ribbonTData = new Float32Array((SEGMENTS + 1) * RING_VERTS);
+      const ribbonIdx = [];
+      for (let i = 0; i < SEGMENTS; i++) {
+        for (let j = 0; j < RING_VERTS; j++) {
+          const jNext = (j + 1) % RING_VERTS;
+          const a = i * RING_VERTS + j;
+          const b = (i + 1) * RING_VERTS + j;
+          const c = (i + 1) * RING_VERTS + jNext;
+          const d = i * RING_VERTS + jNext;
+          ribbonIdx.push(a, b, c, a, c, d);
+        }
+      }
+      const ribbonPosBuf = gl.createBuffer();
+      const ribbonNormBuf = gl.createBuffer();
+      const ribbonTBuf = gl.createBuffer();
+      const ribbonIdxBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ribbonIdxBuf);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ribbonIdx), gl.STATIC_DRAW);
+
+      function evalStickS(t, time) {
+        // Traces an iconic sculptural S-curve centered around origin matching stick-logo.svg
+        const u = t - 0.5; // -0.5..0.5
+        const x = Math.sin(u * Math.PI * 2.55) * 1.04 - u * 0.14;
+        const y = (0.5 - t) * 2.55;
+        const z = Math.cos(t * Math.PI * 2.0 + time * 0.4) * 0.28;
+        return [x, y, z];
+      }
+
+      function evalFlowRibbon(t, time) {
+        // Sweeping diagonal 3D presentation ribbon weaving across deck space
+        const x = (t - 0.5) * 5.2 + Math.sin(t * Math.PI * 2.5 + time * 0.6) * 0.45;
+        const y = Math.sin(t * Math.PI * 2.0 - 0.4) * 1.15 + Math.cos(t * 4.0 + time * 0.5) * 0.18;
+        const z = Math.cos(t * Math.PI * 2.0 + 0.5) * 0.95 - 0.35;
+        return [x, y, z];
+      }
+
+      function updateRibbonGeometry(scroll, time) {
+        const morph = smoothstep(0.08, 0.72, scroll);
+        const pts = [];
+        for (let i = 0; i <= SEGMENTS; i++) {
+          const t = i / SEGMENTS;
+          const a = evalStickS(t, time);
+          const b = evalFlowRibbon(t, time);
+          pts.push([lerp(a[0], b[0], morph), lerp(a[1], b[1], morph), lerp(a[2], b[2], morph)]);
+        }
+
+        for (let i = 0; i <= SEGMENTS; i++) {
+          const prev = pts[Math.max(0, i - 1)];
+          const next = pts[Math.min(SEGMENTS, i + 1)];
+          let tx = next[0] - prev[0], ty = next[1] - prev[1], tz = next[2] - prev[2];
+          const tLen = Math.hypot(tx, ty, tz) || 1;
+          tx /= tLen; ty /= tLen; tz /= tLen;
+
+          // Reference up vector -> binormal & normal
+          let rx = 0, ry = 0, rz = 1;
+          let bx = ty * rz - tz * ry, by = tz * rx - tx * rz, bz = tx * ry - ty * rx;
+          let bLen = Math.hypot(bx, by, bz);
+          if (bLen < 0.001) { rx = 0; ry = 1; rz = 0; bx = ty * rz - tz * ry; by = tz * rx - tx * rz; bz = tx * ry - ty * rx; bLen = Math.hypot(bx, by, bz) || 1; }
+          bx /= bLen; by /= bLen; bz /= bLen;
+          const nx = by * tz - bz * ty, ny = bz * tx - bx * tz, nz = bx * ty - by * tx;
+
+          const t = i / SEGMENTS;
+          const taper = Math.sin(t * Math.PI) * 0.65 + 0.35;
+          const halfW = lerp(0.24, 0.14, morph) * taper;
+          const halfH = lerp(0.09, 0.05, morph) * taper;
+          const twist = t * lerp(1.1, 3.6, morph) + time * 0.25;
+          const cw = Math.cos(twist), sw = Math.sin(twist);
+
+          for (let j = 0; j < RING_VERTS; j++) {
+            const ang = (j / RING_VERTS) * Math.PI * 2;
+            const localU = Math.cos(ang) * halfW;
+            const localV = Math.sin(ang) * halfH;
+            const u2 = localU * cw - localV * sw;
+            const v2 = localU * sw + localV * cw;
+
+            const idx3 = (i * RING_VERTS + j) * 3;
+            ribbonPosData[idx3] = pts[i][0] + bx * u2 + nx * v2;
+            ribbonPosData[idx3 + 1] = pts[i][1] + by * u2 + ny * v2;
+            ribbonPosData[idx3 + 2] = pts[i][2] + bz * u2 + nz * v2;
+
+            const nu = Math.cos(ang) * cw - Math.sin(ang) * sw;
+            const nv = Math.cos(ang) * sw + Math.sin(ang) * cw;
+            let snx = bx * nu + nx * nv, sny = by * nu + ny * nv, snz = bz * nu + nz * nv;
+            const sLen = Math.hypot(snx, sny, snz) || 1;
+            ribbonNormData[idx3] = snx / sLen;
+            ribbonNormData[idx3 + 1] = sny / sLen;
+            ribbonNormData[idx3 + 2] = snz / sLen;
+            ribbonTData[i * RING_VERTS + j] = t;
+          }
+        }
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, ribbonPosBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, ribbonPosData, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, ribbonNormBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, ribbonNormData, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, ribbonTBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, ribbonTData, gl.STATIC_DRAW);
+      }
+
+      /* Generate 6 Crisp PowerPoint Slide Textures via Canvas2D */
+      function drawRoundRect(ctx, x, y, w, h, r) {
+        if (typeof ctx.roundRect === "function") {
+          ctx.roundRect(x, y, w, h, r);
+          return;
+        }
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+      }
+
+      function createSlideTexture(spec) {
+        const c = document.createElement("canvas");
+        c.width = 512;
+        c.height = 288;
+        const ctx = c.getContext("2d");
+
+        // Slide background
+        const grad = ctx.createLinearGradient(0, 0, 512, 288);
+        grad.addColorStop(0, spec.dark ? "#131722" : "#fbfaf6");
+        grad.addColorStop(1, spec.dark ? "#1e2538" : "#efeae0");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 512, 288);
+
+        // Top PowerPoint accent strip
+        ctx.fillStyle = spec.accent;
+        ctx.fillRect(0, 0, 512, 7);
+
+        // Eyebrow
+        ctx.fillStyle = spec.accent;
+        ctx.font = "bold 14px monospace";
+        ctx.fillText(spec.eyebrow, 32, 46);
+
+        // Headline
+        ctx.fillStyle = spec.dark ? "#f8fafc" : "#111319";
+        ctx.font = "bold 32px sans-serif";
+        ctx.fillText(spec.title, 32, 92);
+
+        // Subtitle
+        ctx.fillStyle = spec.dark ? "#94a3b8" : "#525866";
+        ctx.font = "16px sans-serif";
+        ctx.fillText(spec.sub, 32, 124);
+
+        // Visual blocks depending on slide kind
+        if (spec.kind === "hero") {
+          const g2 = ctx.createLinearGradient(310, 48, 480, 240);
+          g2.addColorStop(0, spec.dark ? "#2c313c" : "#181a1f");
+          g2.addColorStop(1, spec.dark ? "#525866" : "#4b5563");
+          ctx.fillStyle = g2;
+          ctx.beginPath();
+          drawRoundRect(ctx, 320, 52, 160, 196, 16);
+          ctx.fill();
+          ctx.fillStyle = "rgba(255,255,255,0.22)";
+          ctx.beginPath();
+          ctx.arc(400, 130, 42, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (spec.kind === "cards") {
+          for (let i = 0; i < 3; i++) {
+            ctx.fillStyle = spec.dark ? "rgba(255,255,255,0.08)" : "#ffffff";
+            ctx.strokeStyle = spec.accent;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            drawRoundRect(ctx, 32 + i * 154, 152, 140, 102, 10);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = spec.accent;
+            ctx.fillRect(46 + i * 154, 170, 44, 6);
+            ctx.fillStyle = spec.dark ? "#cbd5e1" : "#334155";
+            ctx.fillRect(46 + i * 154, 192, 106, 8);
+            ctx.fillRect(46 + i * 154, 210, 84, 8);
+          }
+        } else if (spec.kind === "pipeline") {
+          for (let i = 0; i < 4; i++) {
+            const cx = 68 + i * 118;
+            ctx.fillStyle = spec.accent;
+            ctx.beginPath();
+            ctx.arc(cx, 194, 24, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#fff";
+            ctx.font = "bold 18px sans-serif";
+            ctx.fillText(String(i + 1), cx - 5, 200);
+            if (i < 3) {
+              ctx.fillStyle = spec.dark ? "#475569" : "#cbd5e1";
+              ctx.fillRect(cx + 30, 192, 58, 4);
+            }
+          }
+        } else {
+          const vals = ["16:9", "42ms", ".pptx"];
+          for (let i = 0; i < 3; i++) {
+            ctx.fillStyle = spec.dark ? "rgba(255,255,255,0.09)" : "#ffffff";
+            ctx.beginPath();
+            drawRoundRect(ctx, 32 + i * 154, 154, 140, 96, 12);
+            ctx.fill();
+            ctx.fillStyle = spec.accent;
+            ctx.font = "bold 30px sans-serif";
+            ctx.fillText(vals[i], 50 + i * 154, 208);
+          }
+        }
+
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+        return tex;
+      }
+
+      const slideTextures = [
+        createSlideTexture({ eyebrow: "01 · STICK COVER", title: "Speak. I'll build.", sub: "Voice → Live Slides", accent: "#111317", dark: false, kind: "hero" }),
+        createSlideTexture({ eyebrow: "02 · SARVAM + DEEPSEEK", title: "Live Architecture", sub: "Real-time speech pipeline", accent: "#e2e8f0", dark: true, kind: "pipeline" }),
+        createSlideTexture({ eyebrow: "03 · ADAPTIVE LAYOUTS", title: "Structured Cards", sub: "Semantic scene grammar", accent: "#334155", dark: false, kind: "cards" }),
+        createSlideTexture({ eyebrow: "04 · LIVE TELEMETRY", title: "Impact Metrics", sub: "Instant 16:9 rendering", accent: "#f8fafc", dark: true, kind: "metrics" }),
+        createSlideTexture({ eyebrow: "05 · POLLINATIONS AI", title: "Visual Synthesis", sub: "Non-blocking slide imagery", accent: "#1e293b", dark: false, kind: "hero" }),
+        createSlideTexture({ eyebrow: "06 · PPT MASTER EXPORT", title: "Editable Deck", sub: "Saved to Neon PostgreSQL", accent: "#cbd5e1", dark: true, kind: "cards" }),
+      ];
+
+      gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+      function bindAttrib(prog, name, buf, size) {
+        const loc = gl.getAttribLocation(prog, name);
+        if (loc < 0) return;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+      }
+
+      let themeMix = document.documentElement.dataset.theme === "light" ? 0.0 : 1.0;
+
+      function renderFrame(nowMs) {
+        const time = nowMs * 0.001;
+        smoothScroll += (targetScroll - smoothScroll) * 0.075;
+        smoothMouseX += (mouseX - smoothMouseX) * 0.07;
+        smoothMouseY += (mouseY - smoothMouseY) * 0.07;
+        const targetTheme = document.documentElement.dataset.theme === "light" ? 0.0 : 1.0;
+        themeMix += (targetTheme - themeMix) * 0.1;
+
+        const w = canvas.width, h = canvas.height;
+        const aspect = w / Math.max(1, h);
+        const wide = window.innerWidth >= 960;
+        const stageOffsetX = wide ? lerp(1.45, 0.95, smoothstep(0.6, 1.0, smoothScroll)) : 0.0;
+
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+        const proj = mat4Perspective(42 * Math.PI / 180, aspect, 0.1, 40.0);
+        const authFade = 1.0 - smoothstep(0.84, 0.99, smoothScroll) * 0.85;
+
+        /* 1. Draw Morphing 3D Stick Ribbon */
+        updateRibbonGeometry(smoothScroll, time);
+        gl.useProgram(ribbonProg);
+        bindAttrib(ribbonProg, "aPos", ribbonPosBuf, 3);
+        bindAttrib(ribbonProg, "aNormal", ribbonNormBuf, 3);
+        bindAttrib(ribbonProg, "aT", ribbonTBuf, 1);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ribbonIdxBuf);
+
+        const ribbonModel = mat4Model(
+          stageOffsetX + smoothMouseX * 0.14,
+          Math.sin(time * 0.8) * 0.07 - smoothMouseY * 0.1,
+          -6.2,
+          smoothMouseY * 0.18 + Math.sin(time * 0.5) * 0.06,
+          smoothMouseX * 0.28 + smoothScroll * 0.7,
+          lerp(-0.14, 0.18, smoothScroll),
+          1, 1, 1
+        );
+        gl.uniformMatrix4fv(gl.getUniformLocation(ribbonProg, "uProj"), false, proj);
+        gl.uniformMatrix4fv(gl.getUniformLocation(ribbonProg, "uModel"), false, ribbonModel);
+        gl.uniform1f(gl.getUniformLocation(ribbonProg, "uTime"), time);
+        gl.uniform1f(gl.getUniformLocation(ribbonProg, "uTheme"), themeMix);
+        gl.uniform1f(gl.getUniformLocation(ribbonProg, "uScroll"), smoothScroll);
+        gl.uniform1f(gl.getUniformLocation(ribbonProg, "uAlpha"), authFade);
+        gl.drawElements(gl.TRIANGLES, ribbonIdx.length, gl.UNSIGNED_SHORT, 0);
+
+        /* 2. Draw Stick Logo Inner Plates -> Floating 3D PowerPoint Slide Deck */
+        gl.useProgram(cardProg);
+        bindAttrib(cardProg, "aPos", slabMesh.vboPos, 3);
+        bindAttrib(cardProg, "aNormal", slabMesh.vboNorm, 3);
+        bindAttrib(cardProg, "aUv", slabMesh.vboUv, 2);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, slabMesh.ibo);
+        gl.uniformMatrix4fv(gl.getUniformLocation(cardProg, "uProj"), false, proj);
+
+        const explode = smoothstep(0.06, 0.52, smoothScroll);
+        const stack = smoothstep(0.72, 0.98, smoothScroll);
+
+        for (let i = 0; i < 6; i++) {
+          // Phase A: Stick Logo inner 3 plates (i=0,1,2) + subtle hidden slides (i=3,4,5)
+          const logoIdx = i % 3;
+          const logoX = (logoIdx - 1) * 0.12 + stageOffsetX;
+          const logoY = (1 - logoIdx) * 0.62;
+          const logoZ = -5.65 + (logoIdx === 1 ? 0.18 : 0.05);
+          const logoScale = i < 3 ? 0.44 : 0.04;
+
+          // Phase B: Exploded floating 3D PowerPoint slides orbiting in a wide 3D arc
+          const angle = (i - 2.5) * 0.68 + time * 0.26;
+          const floatX = stageOffsetX + Math.sin(angle) * 2.45;
+          const floatY = (2.5 - i) * 0.52 + Math.cos(time * 1.15 + i * 0.8) * 0.18;
+          const floatZ = -6.0 + Math.cos(angle) * 1.45;
+
+          // Phase C: Cohesive 3D Stacked PowerPoint Deck
+          const stackX = stageOffsetX + (i - 2.5) * 0.14;
+          const stackY = (2.5 - i) * 0.11 - 0.05 + Math.sin(time * 1.2 + i * 0.4) * 0.03;
+          const stackZ = -5.55 - i * 0.22;
+
+          const px = lerp(lerp(logoX, floatX, explode), stackX, stack) + smoothMouseX * (0.18 + i * 0.03);
+          const py = lerp(lerp(logoY, floatY, explode), stackY, stack) - smoothMouseY * (0.14 + i * 0.02);
+          const pz = lerp(lerp(logoZ, floatZ, explode), stackZ, stack);
+
+          const rx = lerp(lerp(0.08, Math.sin(time * 0.7 + i) * 0.20, explode), -0.10, stack) + smoothMouseY * 0.16;
+          const ry = lerp(lerp(-0.18 + i * 0.05, Math.sin(angle) * 0.52, explode), -0.32 + i * 0.03, stack) + smoothMouseX * 0.22;
+          const rz = lerp(lerp(0.0, (i - 2.5) * 0.08, explode), (2.5 - i) * 0.02, stack);
+
+          const scale = lerp(lerp(logoScale, 0.94, explode), 0.98, stack);
+          const alpha = (i < 3 ? 0.96 : smoothstep(0.06, 0.28, smoothScroll) * 0.95) * authFade;
+          if (alpha < 0.02) continue;
+
+          const model = mat4Model(px, py, pz, rx, ry, rz, scale, scale, scale);
+          gl.uniformMatrix4fv(gl.getUniformLocation(cardProg, "uModel"), false, model);
+          gl.uniform1f(gl.getUniformLocation(cardProg, "uAlpha"), alpha);
+          gl.uniform1f(gl.getUniformLocation(cardProg, "uHighlight"), i % 2 === 0 ? 1.0 : 0.0);
+
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, slideTextures[i]);
+          gl.uniform1i(gl.getUniformLocation(cardProg, "uTex"), 0);
+          gl.drawElements(gl.TRIANGLES, slabMesh.count, gl.UNSIGNED_SHORT, 0);
+        }
+
+        /* 3. Draw Stick Logo 3D Waveform Bars & Pixel Trail Cubes (dissolve on scroll) */
+        const emblemExtraAlpha = (1.0 - smoothstep(0.04, 0.36, smoothScroll)) * authFade;
+        if (emblemExtraAlpha > 0.02) {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, slideTextures[1]);
+          gl.uniform1i(gl.getUniformLocation(cardProg, "uTex"), 0);
+          // 3 waveform bars top-right of logo
+          for (let wIdx = 0; wIdx < 3; wIdx++) {
+            const barH = 0.22 + 0.16 * Math.sin(time * 3.4 + wIdx * 1.1);
+            const bx = stageOffsetX + 0.92 + wIdx * 0.16;
+            const by = 1.08 + barH * 0.2;
+            const bz = -5.6 + wIdx * 0.06;
+            const mBar = mat4Model(bx + smoothMouseX * 0.12, by - smoothMouseY * 0.1, bz, 0.1, -0.25, 0.0, 0.06, barH, 0.9);
+            gl.uniformMatrix4fv(gl.getUniformLocation(cardProg, "uModel"), false, mBar);
+            gl.uniform1f(gl.getUniformLocation(cardProg, "uAlpha"), emblemExtraAlpha * 0.9);
+            gl.uniform1f(gl.getUniformLocation(cardProg, "uHighlight"), 1.0);
+            gl.drawElements(gl.TRIANGLES, slabMesh.count, gl.UNSIGNED_SHORT, 0);
+          }
+          // 3 pixel cubes bottom-left of logo
+          for (let pIdx = 0; pIdx < 3; pIdx++) {
+            const px = stageOffsetX - 0.88 - pIdx * 0.18;
+            const py = -1.04 - pIdx * 0.18 + Math.sin(time * 2.0 + pIdx) * 0.05;
+            const pz = -5.7 - pIdx * 0.08;
+            const pScale = 0.09 - pIdx * 0.012;
+            const mPix = mat4Model(px + smoothMouseX * 0.15, py - smoothMouseY * 0.12, pz, time * 0.4 + pIdx, time * 0.5, 0.2, pScale, pScale * 1.75, 2.2);
+            gl.uniformMatrix4fv(gl.getUniformLocation(cardProg, "uModel"), false, mPix);
+            gl.uniform1f(gl.getUniformLocation(cardProg, "uAlpha"), emblemExtraAlpha * (0.9 - pIdx * 0.2));
+            gl.uniform1f(gl.getUniformLocation(cardProg, "uHighlight"), 0.0);
+            gl.drawElements(gl.TRIANGLES, slabMesh.count, gl.UNSIGNED_SHORT, 0);
+          }
+        }
+
+        requestAnimationFrame(renderFrame);
+      }
+
+      requestAnimationFrame(renderFrame);
+    })();
+  </script>
+  <script src="/static/pwa-install.js"></script>
+</body>
+
+</html>
