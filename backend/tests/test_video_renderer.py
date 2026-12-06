@@ -108,3 +108,29 @@ def test_video_renderer_renders_slides_and_audio_to_playable_mp4():
         raw = mp4.read_bytes()
         assert len(raw) > 10_000
         assert b"moov" in raw and b"vide" in raw and b"soun" in raw
+
+
+def test_video_renderer_formats_timeout_cleanly_and_uses_fast_stillimage_flags():
+    import subprocess
+    from unittest.mock import patch
+
+    renderer = VideoRenderer(ffmpeg_path="ffmpeg")
+    with TemporaryDirectory() as tmpdir:
+        base = Path(tmpdir)
+        slide = base / "slide.png"
+        Image.new("RGB", (640, 360), color=(20, 20, 20)).save(slide)
+        out = base / "out.mp4"
+        manifest = {"segments": [{"scene_id": "s1", "duration": 4.0, "render_path": str(slide)}]}
+
+        with patch("multimedia.video_renderer.resolve_ffmpeg_executable", return_value="/usr/bin/ffmpeg"), \
+             patch("multimedia.video_renderer.subprocess.run", side_effect=subprocess.TimeoutExpired("ffmpeg", 120)) as run_mock:
+            res = renderer.render(manifest, out, correlation_id="timeout-test")
+
+        cmd = run_mock.call_args.args[0]
+        assert "-framerate" in cmd and cmd[cmd.index("-framerate") + 1] == "1"
+        assert "-preset" in cmd and cmd[cmd.index("-preset") + 1] == "ultrafast"
+        assert "-tune" in cmd and cmd[cmd.index("-tune") + 1] == "stillimage"
+        assert res.status == "error"
+        assert res.error_code == "VIDEO_RENDER_FAILED"
+        assert "/usr/bin/ffmpeg" not in res.message
+        assert "timed out" in res.message.lower()

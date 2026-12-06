@@ -87,6 +87,27 @@ class VideoRenderer:
                 message=f"Video rendered · {len(segments)} scenes",
                 artifact_path=str(output_path),
             )
+        except subprocess.TimeoutExpired as error:
+            LOGGER.exception("[%s] video render timed out", correlation_id)
+            return VideoGenerationResult(
+                status="error",
+                message=f"Video rendering timed out after {int(error.timeout)}s on this server CPU. Please retry.",
+                error_code="VIDEO_RENDER_FAILED",
+            )
+        except subprocess.CalledProcessError as error:
+            stderr_text = (
+                error.stderr.decode("utf-8", errors="replace")
+                if isinstance(error.stderr, bytes)
+                else str(error.stderr or "")
+            )
+            last_line = next((line.strip() for line in reversed(stderr_text.splitlines()) if line.strip()), "")
+            LOGGER.exception("[%s] ffmpeg failed rc=%s stderr=%s", correlation_id, error.returncode, last_line[:240])
+            detail = last_line[:180] if last_line else f"FFmpeg exited with code {error.returncode}."
+            return VideoGenerationResult(
+                status="error",
+                message=f"Video rendering failed: {detail}",
+                error_code="VIDEO_RENDER_FAILED",
+            )
         except Exception as error:
             LOGGER.exception("[%s] video render failed", correlation_id)
             return VideoGenerationResult(
@@ -113,36 +134,15 @@ class VideoRenderer:
             "-y",
             "-loop",
             "1",
+            "-framerate",
+            "1",
             "-t",
             f"{duration:.2f}",
             "-i",
             slide,
         ]
         if has_audio:
-            command.extend(
-                [
-                    "-i",
-                    audio,
-                    "-vf",
-                    _VIDEO_SCALE_FILTER,
-                    "-c:v",
-                    "libx264",
-                    "-r",
-                    "30",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "aac",
-                    "-ar",
-                    "44100",
-                    "-ac",
-                    "2",
-                    "-b:a",
-                    "192k",
-                    "-shortest",
-                    str(output),
-                ]
-            )
+            command.extend(["-i", audio])
         else:
             command.extend(
                 [
@@ -152,26 +152,36 @@ class VideoRenderer:
                     f"{duration:.2f}",
                     "-i",
                     "anullsrc=channel_layout=stereo:sample_rate=44100",
-                    "-vf",
-                    _VIDEO_SCALE_FILTER,
-                    "-c:v",
-                    "libx264",
-                    "-r",
-                    "30",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "aac",
-                    "-ar",
-                    "44100",
-                    "-ac",
-                    "2",
-                    "-b:a",
-                    "128k",
-                    "-shortest",
-                    str(output),
                 ]
             )
+        command.extend(
+            [
+                "-vf",
+                _VIDEO_SCALE_FILTER,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-tune",
+                "stillimage",
+                "-threads",
+                "2",
+                "-r",
+                "12",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-ar",
+                "44100",
+                "-ac",
+                "2",
+                "-b:a",
+                "128k",
+                "-shortest",
+                str(output),
+            ]
+        )
         subprocess.run(command, capture_output=True, check=True, timeout=120)
 
     def _concat_segments(self, ffmpeg_exe: str, segments: list[Path], output: Path, correlation_id: str) -> None:

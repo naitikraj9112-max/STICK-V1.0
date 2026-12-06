@@ -184,6 +184,32 @@ class MultimediaManager:
         self._set(VideoGenerationResult(status="rendering", message="Rendering video…"))
         if self.renderer and self.renderer.available:
             render_result = self.renderer.render(manifest, self.workspace.video_path, correlation_id)
+            if (
+                render_result.status != "ready"
+                and self.hf_video_available
+                and self.hf_video_provider is not None
+                and self.hf_configured
+            ):
+                LOGGER.warning(
+                    "[%s] local FFmpeg video render failed (%s); falling back to Hugging Face (%s)",
+                    correlation_id,
+                    render_result.error_code or render_result.message,
+                    self.hf_video_provider.space_id,
+                )
+                self._set(
+                    VideoGenerationResult(
+                        status="rendering",
+                        message=f"Local render failed; trying Hugging Face ({self.hf_video_provider.space_id})…",
+                    )
+                )
+                hf_result = self.hf_video_provider.render(
+                    manifest,
+                    self.workspace.video_path,
+                    correlation_id,
+                    scenes=scenes,
+                )
+                if hf_result.status == "ready":
+                    render_result = hf_result
         elif self.hf_video_available and self.hf_video_provider is not None:
             self._set(
                 VideoGenerationResult(

@@ -126,3 +126,45 @@ def test_multimedia_manager_uses_huggingface_when_ffmpeg_unavailable():
         )
         assert res.status == "ready"
         fake_hf.render.assert_called_once()
+
+
+def test_multimedia_manager_falls_back_to_huggingface_when_ffmpeg_fails():
+    fake_renderer = MagicMock()
+    fake_renderer.available = True
+    fake_renderer.render.return_value = VideoGenerationResult(
+        status="error",
+        message="Video rendering timed out after 120s on this server CPU. Please retry.",
+        error_code="VIDEO_RENDER_FAILED",
+    )
+    fake_image = MagicMock()
+    fake_image.available = False
+    fake_tts = MagicMock()
+    fake_tts.available = False
+    fake_text = MagicMock()
+    fake_text.available = True
+    fake_text.generate.return_value = "Narration."
+
+    fake_hf = MagicMock()
+    fake_hf.available = True
+    fake_hf.explicitly_configured = True
+    fake_hf.space_id = "Lightricks/ltx-video-distilled"
+
+    with TemporaryDirectory() as tmpdir, \
+         patch("multimedia.manager.HF_TOKEN", "hf_test"):
+        out = Path(tmpdir) / "hf-fallback" / "presentation.mp4"
+        fake_hf.render.return_value = VideoGenerationResult(status="ready", message="Video ready", artifact_path=str(out))
+        manager = MultimediaManager(
+            "hf-fallback",
+            artifact_dir=Path(tmpdir),
+            image_provider=fake_image,
+            text_provider=fake_text,
+            tts_provider=fake_tts,
+            renderer=fake_renderer,
+            hf_video_provider=fake_hf,
+        )
+        res = manager.generate_video(
+            {"current_scene": {"id": "scene-1", "kind": "hero", "status": "editing", "content": {"title": "Test"}}, "completed_scenes": []}
+        )
+        assert res.status == "ready"
+        fake_renderer.render.assert_called_once()
+        fake_hf.render.assert_called_once()
