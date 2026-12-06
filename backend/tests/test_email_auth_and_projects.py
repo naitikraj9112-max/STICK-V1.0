@@ -750,6 +750,74 @@ def test_frontend_exposes_flow_studio_and_command_dock():
     assert 'switchView("projects", true)' in index_html
 
 
+def test_frontend_exposes_demo_banner_sound_effects_and_export_popup():
+    static_dir = Path(__file__).resolve().parents[2] / "frontend"
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    login_html = (static_dir / "login.html").read_text(encoding="utf-8")
+
+    expected_notice = "This is a demo deployment currently working on free models — results may vary."
+    for html_text in (index_html, login_html):
+        assert 'id="demo-banner"' in html_text
+        assert expected_notice in html_text
+
+    # Web Audio sound effects for start, stop, and export readiness
+    assert "playStickSound" in index_html
+    assert 'playStickSound("start")' in index_html
+    assert 'playStickSound("stop")' in index_html
+    assert 'playStickSound("ready")' in index_html
+
+    # Export-ready popup for PPTX and Video
+    assert 'id="export-ready-popup"' in index_html
+    assert 'id="export-popup-pptx-btn"' in index_html
+    assert 'id="export-popup-video-btn"' in index_html
+    assert 'id="export-popup-gen-video-btn"' in index_html
+    assert "evaluateExportReadyPopup" in index_html
+
+
+def test_env_example_readme_and_openai_priority_config():
+    import os
+    import runpy
+
+    root_dir = Path(__file__).resolve().parents[2]
+    env_example = (root_dir / ".env.example").read_text(encoding="utf-8")
+    readme = (root_dir / "README.md").read_text(encoding="utf-8")
+
+    # Provider priority ordering in .env.example: OpenAI -> Gemini -> Pollinations & Cloudflare -> Hugging Face
+    idx_openai = env_example.index("OPENAI_API_KEY=")
+    idx_gemini = env_example.index("GEMINI_API_KEY=")
+    idx_poll = env_example.index("POLLINATIONS_API_KEY=")
+    idx_cf = env_example.index("CF_WORKER_URL=")
+    idx_hf = env_example.index("HF_TOKEN=")
+    assert idx_openai < idx_gemini < idx_poll < idx_cf < idx_hf
+
+    # README includes Pollinations and Cloudflare free key setup guides
+    assert "enter.pollinations.ai" in readme
+    assert "dash.cloudflare.com" in readme
+    assert "CF_WORKER_URL" in readme
+    assert "OPENAI_API_KEY" in readme
+
+    config_path = str(root_dir / "backend" / "config.py")
+    with patch("dotenv.load_dotenv"), patch.dict(
+        os.environ,
+        {"OPENAI_API_KEY": "sk-openai-test", "DEEPSEEK_API_KEY": "sk-deepseek-test", "OPENAI_MODEL": "", "OPENAI_BASE_URL": ""},
+        clear=False,
+    ):
+        ns = runpy.run_path(config_path)
+        assert ns["DEEPSEEK_API_KEY"] == "sk-openai-test"
+        assert ns["DEEPSEEK_MODEL"] == "gpt-4o-mini"
+        assert ns["DEEPSEEK_BASE_URL"] == "https://api.openai.com/v1"
+
+    with patch("dotenv.load_dotenv"), patch.dict(
+        os.environ,
+        {"OPENAI_API_KEY": "", "DEEPSEEK_API_KEY": "sk-deepseek-only", "DEEPSEEK_MODEL": "", "DEEPSEEK_BASE_URL": ""},
+        clear=False,
+    ):
+        ns = runpy.run_path(config_path)
+        assert ns["DEEPSEEK_API_KEY"] == "sk-deepseek-only"
+        assert ns["DEEPSEEK_MODEL"] == "deepseek-chat"
+        assert ns["DEEPSEEK_BASE_URL"] == "https://api.deepseek.com"
+
+
 def test_guest_mode_temporary_no_memory_three_export_limit_and_cleanup(tmp_path):
     from auth import GUEST_COOKIE, GUEST_QUOTA_COOKIE
     from memory.repository import UnavailableMemoryRepository

@@ -238,7 +238,7 @@
 
     .app-main {
       display: grid;
-      grid-template-rows: 54px auto minmax(0, 1fr);
+      grid-template-rows: auto 54px auto minmax(0, 1fr);
       min-width: 0;
       min-height: 100svh;
     }
@@ -496,6 +496,63 @@
 
     .account-btn:hover {
       background: var(--bg-hover);
+    }
+
+    /* ── Demo Deployment Notice ── */
+    .demo-banner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 6px 16px;
+      border-bottom: 1px solid rgba(251, 191, 36, 0.22);
+      background: rgba(251, 191, 36, 0.085);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.35;
+      text-align: center;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      z-index: 51;
+    }
+
+    html[data-theme="light"] .demo-banner {
+      background: rgba(180, 83, 9, 0.075);
+      border-bottom-color: rgba(180, 83, 9, 0.18);
+      color: #434750;
+    }
+
+    .demo-banner-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 1px 8px;
+      border-radius: var(--r-full);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      background: rgba(251, 191, 36, 0.16);
+      color: #fbbf24;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+
+    html[data-theme="light"] .demo-banner-pill {
+      background: rgba(180, 83, 9, 0.12);
+      border-color: rgba(180, 83, 9, 0.28);
+      color: #b45309;
+    }
+
+    .demo-banner-pill::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
     }
 
     /* ── Header ── */
@@ -1254,7 +1311,7 @@
 
     .stage-frame {
       position: relative;
-      width: min(100%, calc((100svh - 325px) * 16 / 9), 940px);
+      width: min(100%, calc((100svh - 355px) * 16 / 9), 940px);
       display: flex;
       flex-direction: column;
       border: 1px solid var(--border);
@@ -3839,6 +3896,196 @@
       }
     }
 
+    /* ── Export Ready Notification Popup ── */
+    .export-ready-popup {
+      position: fixed;
+      top: 102px;
+      right: 20px;
+      z-index: 115;
+      width: min(392px, calc(100vw - 24px));
+      padding: 16px 18px;
+      border-radius: 18px;
+      border: 1px solid rgba(52, 211, 153, 0.38);
+      background: var(--bg-elevated);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      box-shadow: var(--glass-shadow), 0 0 0 1px rgba(52, 211, 153, 0.14), inset 0 1px 0 var(--glass-highlight);
+      display: grid;
+      gap: 12px;
+      animation: exportPopupIn 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html[data-theme="light"] .export-ready-popup {
+      border-color: rgba(4, 120, 87, 0.30);
+      box-shadow: var(--glass-shadow), 0 0 0 1px rgba(4, 120, 87, 0.10), inset 0 1px 0 var(--glass-highlight);
+    }
+
+    .export-ready-popup.hidden {
+      display: none !important;
+    }
+
+    .export-popup-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .export-popup-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: var(--r-full);
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.32);
+      color: var(--success);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .export-popup-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+
+    .export-popup-close {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 12px;
+      transition: background var(--transition), color var(--transition);
+    }
+
+    .export-popup-close:hover {
+      background: var(--bg-hover);
+      color: var(--ink);
+    }
+
+    .export-popup-body {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .export-popup-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.28);
+      color: var(--success);
+      flex-shrink: 0;
+    }
+
+    .export-popup-icon svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .export-popup-copy {
+      min-width: 0;
+      display: grid;
+      gap: 3px;
+    }
+
+    .export-popup-copy h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+    }
+
+    .export-popup-copy p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    .export-popup-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .export-popup-btn {
+      flex: 1 1 auto;
+      min-height: 35px;
+      padding: 0 13px;
+      border-radius: var(--r-sm);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: background var(--transition), border-color var(--transition), transform var(--transition), opacity var(--transition);
+    }
+
+    .export-popup-btn.hidden {
+      display: none !important;
+    }
+
+    .export-popup-btn svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+
+    .export-popup-btn.is-primary {
+      border: 1px solid var(--btn-primary-border);
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-fg);
+    }
+
+    .export-popup-btn.is-primary:hover:not(:disabled) {
+      background: var(--btn-primary-hover);
+      transform: translateY(-1px);
+    }
+
+    .export-popup-btn.is-secondary {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+    }
+
+    .export-popup-btn.is-secondary:hover:not(:disabled) {
+      background: var(--bg-hover);
+      border-color: var(--border-hover);
+    }
+
+    .export-popup-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    @keyframes exportPopupIn {
+      from {
+        opacity: 0;
+        transform: translateY(-10px) scale(0.95);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
 
       *,
@@ -3858,11 +4105,18 @@
       }
 
       .app-main {
-        grid-template-rows: calc(54px + env(safe-area-inset-top, 0px)) auto minmax(0, 1fr);
+        grid-template-rows: auto 54px auto minmax(0, 1fr);
+      }
+
+      .demo-banner {
+        padding-top: max(6px, env(safe-area-inset-top, 0px));
+        padding-left: max(12px, env(safe-area-inset-left, 0px));
+        padding-right: max(12px, env(safe-area-inset-right, 0px));
+        font-size: 11.5px;
       }
 
       .header {
-        padding-top: env(safe-area-inset-top, 0px);
+        padding-top: 0;
         padding-left: max(12px, env(safe-area-inset-left, 0px));
         padding-right: max(12px, env(safe-area-inset-right, 0px));
         overflow-x: clip;
@@ -3979,6 +4233,13 @@
       .center-transcript .transcript-text {
         max-width: calc(100vw - 110px);
       }
+
+      .export-ready-popup {
+        top: calc(96px + env(safe-area-inset-top, 0px));
+        right: max(12px, env(safe-area-inset-right, 0px));
+        left: max(12px, env(safe-area-inset-left, 0px));
+        width: auto;
+      }
     }
 
     @media (max-width: 600px) {
@@ -4073,6 +4334,10 @@
     </aside>
 
     <div class="app-main">
+      <div class="demo-banner" id="demo-banner" role="note" aria-label="Demo deployment notice">
+        <span class="demo-banner-pill">Demo</span>
+        <span>This is a demo deployment currently working on free models — results may vary.</span>
+      </div>
       <header class="header" role="banner">
         <div class="header-left">
           <button class="mobile-nav-btn" id="mobile-nav-btn" type="button" aria-label="Open navigation">
@@ -4439,6 +4704,41 @@
     </div>
   </div>
 
+  <!-- Export Ready Notification Popup -->
+  <aside class="export-ready-popup hidden" id="export-ready-popup" role="dialog" aria-modal="false"
+    aria-labelledby="export-popup-title" aria-describedby="export-popup-subtitle" aria-live="polite">
+    <div class="export-popup-head">
+      <div class="export-popup-badge">
+        <span class="export-popup-dot" aria-hidden="true"></span>
+        <span id="export-popup-badge-text">Ready to export</span>
+      </div>
+      <button type="button" class="export-popup-close" id="export-popup-close" aria-label="Dismiss export popup">✕</button>
+    </div>
+    <div class="export-popup-body">
+      <div class="export-popup-icon" id="export-popup-icon" aria-hidden="true">
+        <i data-lucide="sparkles"></i>
+      </div>
+      <div class="export-popup-copy">
+        <h3 id="export-popup-title">Presentation ready to export</h3>
+        <p id="export-popup-subtitle">Your files are generated and ready to download.</p>
+      </div>
+    </div>
+    <div class="export-popup-actions" id="export-popup-actions">
+      <a class="export-popup-btn is-primary hidden" id="export-popup-pptx-btn" href="#" download="presentation.pptx">
+        <i data-lucide="download"></i>
+        <span>Export PPTX</span>
+      </a>
+      <a class="export-popup-btn is-primary hidden" id="export-popup-video-btn" href="#" download="presentation.mp4">
+        <i data-lucide="film"></i>
+        <span>Export Video (MP4)</span>
+      </a>
+      <button type="button" class="export-popup-btn is-secondary hidden" id="export-popup-gen-video-btn">
+        <i data-lucide="film"></i>
+        <span id="export-popup-gen-video-label">Generate Video</span>
+      </button>
+    </div>
+  </aside>
+
   <script>
     /* ── Theme Toggle (Synced with login.html) ── */
     const themeToggleBtn = document.getElementById("theme-toggle");
@@ -4713,6 +5013,15 @@
     const videoGenerateBtn = document.querySelector("#video-generate-btn");
     const videoDownloadLink = document.querySelector("#video-download-link");
     const videoSpinner = document.querySelector("#video-spinner");
+    const exportReadyPopup = document.querySelector("#export-ready-popup");
+    const exportPopupCloseBtn = document.querySelector("#export-popup-close");
+    const exportPopupBadgeText = document.querySelector("#export-popup-badge-text");
+    const exportPopupTitle = document.querySelector("#export-popup-title");
+    const exportPopupSubtitle = document.querySelector("#export-popup-subtitle");
+    const exportPopupPptxBtn = document.querySelector("#export-popup-pptx-btn");
+    const exportPopupVideoBtn = document.querySelector("#export-popup-video-btn");
+    const exportPopupGenVideoBtn = document.querySelector("#export-popup-gen-video-btn");
+    const exportPopupGenVideoLabel = document.querySelector("#export-popup-gen-video-label");
     const sessionDebug = document.querySelector("#session-debug");
     const fsControls = document.querySelector("#fs-controls");
     const fsSlideLabel = document.querySelector("#fs-slide-label");
@@ -4788,7 +5097,200 @@
     let lastPollMs = 0;
     let presentationStage = "introduction";
     let lastErrorMessage = "";
+    let sfxAudioContext = null;
+    let exportPopupState = {
+      sessionId: null,
+      initialized: false,
+      pptReady: false,
+      videoReady: false,
+      hasNotifiedPpt: false,
+      lastNotifiedAt: 0,
+      dismissed: false,
+    };
     const debugMode = new URLSearchParams(location.search).has("debug");
+
+    /* ── Studio Web Audio Sound Effects ── */
+    function getSfxContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!sfxAudioContext || sfxAudioContext.state === "closed") {
+        sfxAudioContext = new AudioCtx();
+      }
+      return sfxAudioContext;
+    }
+
+    function unlockSfxAudio() {
+      try {
+        const ctx = getSfxContext();
+        if (ctx && ctx.state === "suspended") {
+          ctx.resume().catch(() => { });
+        }
+      } catch (_) { }
+    }
+
+    window.addEventListener("pointerdown", unlockSfxAudio, { passive: true });
+    window.addEventListener("keydown", unlockSfxAudio, { passive: true });
+
+    function scheduleSfxTone(ctx, { freq, startOffset = 0, duration = 0.16, type = "sine", gainPeak = 0.13 }) {
+      const startAt = ctx.currentTime + startOffset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, startAt);
+
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.linearRampToValueAtTime(gainPeak, startAt + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startAt);
+      osc.stop(startAt + duration + 0.02);
+    }
+
+    function playStickSound(kind) {
+      try {
+        const ctx = getSfxContext();
+        if (!ctx) return;
+        const trigger = () => {
+          if (kind === "start") {
+            scheduleSfxTone(ctx, { freq: 659.25, startOffset: 0, duration: 0.11, type: "sine", gainPeak: 0.12 });
+            scheduleSfxTone(ctx, { freq: 880.0, startOffset: 0.075, duration: 0.18, type: "sine", gainPeak: 0.14 });
+            scheduleSfxTone(ctx, { freq: 1318.5, startOffset: 0.075, duration: 0.14, type: "triangle", gainPeak: 0.03 });
+          } else if (kind === "stop") {
+            scheduleSfxTone(ctx, { freq: 880.0, startOffset: 0, duration: 0.11, type: "sine", gainPeak: 0.12 });
+            scheduleSfxTone(ctx, { freq: 587.33, startOffset: 0.08, duration: 0.2, type: "sine", gainPeak: 0.13 });
+          } else if (kind === "ready" || kind === "export") {
+            scheduleSfxTone(ctx, { freq: 523.25, startOffset: 0, duration: 0.14, type: "sine", gainPeak: 0.11 });
+            scheduleSfxTone(ctx, { freq: 659.25, startOffset: 0.08, duration: 0.16, type: "sine", gainPeak: 0.12 });
+            scheduleSfxTone(ctx, { freq: 783.99, startOffset: 0.16, duration: 0.18, type: "sine", gainPeak: 0.12 });
+            scheduleSfxTone(ctx, { freq: 1046.5, startOffset: 0.24, duration: 0.34, type: "sine", gainPeak: 0.14 });
+            scheduleSfxTone(ctx, { freq: 1046.5, startOffset: 0.24, duration: 0.26, type: "triangle", gainPeak: 0.03 });
+          }
+        };
+        if (ctx.state === "running") {
+          trigger();
+        } else {
+          ctx.resume().then(trigger).catch(() => { });
+        }
+      } catch (_) { }
+    }
+
+    function hideExportReadyPopup() {
+      exportReadyPopup?.classList.add("hidden");
+    }
+
+    function resetExportPopupState(targetSessionId = sessionId, seededPresentation = null) {
+      const gen = seededPresentation?.generation || {};
+      const vid = seededPresentation?.video || {};
+      const seededPptReady = Boolean(gen.status === "ready" || (gen.status === "error" && gen.artifact_path));
+      const seededVideoReady = Boolean(vid.status === "ready" && vid.artifact_path);
+      exportPopupState = {
+        sessionId: targetSessionId || null,
+        initialized: Boolean(seededPresentation),
+        pptReady: seededPptReady,
+        videoReady: seededVideoReady,
+        hasNotifiedPpt: seededPptReady,
+        lastNotifiedAt: 0,
+        dismissed: false,
+      };
+      hideExportReadyPopup();
+    }
+
+    function syncExportReadyPopup({ pptReady, videoReady, videoBusy, showGenBtn, guestLocked, generation, video, reanimate = false }) {
+      if (!exportReadyPopup || !sessionId) return;
+      const slideCount = cachedSlides.length;
+      const slideText = slideCount === 1 ? "1 slide" : `${slideCount} slides`;
+
+      if (videoReady && pptReady) {
+        exportPopupBadgeText.textContent = "PPT & Video ready";
+        exportPopupTitle.textContent = "Video & PowerPoint ready to export";
+        exportPopupSubtitle.textContent = `Your MP4 video and ${slideText} PowerPoint deck are ready to download.`;
+      } else if (videoReady) {
+        exportPopupBadgeText.textContent = "Video ready";
+        exportPopupTitle.textContent = "Video ready to export";
+        exportPopupSubtitle.textContent = video?.message || "Your rendered MP4 presentation video is ready to download.";
+      } else {
+        exportPopupBadgeText.textContent = "PowerPoint ready";
+        exportPopupTitle.textContent = "PowerPoint ready to export";
+        exportPopupSubtitle.textContent = generation?.message || `Your ${slideText} PowerPoint deck is synced and ready to download.`;
+      }
+
+      if (exportPopupPptxBtn) {
+        exportPopupPptxBtn.classList.toggle("hidden", !pptReady);
+        exportPopupPptxBtn.href = pptReady ? `/presentation/download?session_id=${encodeURIComponent(sessionId)}` : "#";
+        exportPopupPptxBtn.classList.toggle("is-primary", pptReady && !videoReady);
+        exportPopupPptxBtn.classList.toggle("is-secondary", pptReady && videoReady);
+      }
+
+      if (exportPopupVideoBtn) {
+        exportPopupVideoBtn.classList.toggle("hidden", !videoReady);
+        exportPopupVideoBtn.href = videoReady ? `/presentation/video/download?session_id=${encodeURIComponent(sessionId)}` : "#";
+      }
+
+      if (exportPopupGenVideoBtn) {
+        const showPopupGen = !videoReady && (showGenBtn || videoBusy);
+        exportPopupGenVideoBtn.classList.toggle("hidden", !showPopupGen);
+        exportPopupGenVideoBtn.disabled = videoBusy || guestLocked;
+        if (exportPopupGenVideoLabel) {
+          exportPopupGenVideoLabel.textContent = videoBusy
+            ? (videoBusyLabel(videoPhase) || "Generating video…")
+            : guestLocked
+              ? `Limit (${guestExportLimit}/${guestExportLimit})`
+              : "Generate Video";
+        }
+      }
+
+      if (reanimate) {
+        exportReadyPopup.classList.remove("hidden");
+        exportReadyPopup.style.animation = "none";
+        void exportReadyPopup.offsetWidth;
+        exportReadyPopup.style.animation = "";
+      } else {
+        exportReadyPopup.classList.remove("hidden");
+      }
+      mountIcons(exportReadyPopup);
+    }
+
+    function evaluateExportReadyPopup({ reqSessionId, pptReady, videoReady, videoBusy, showGenBtn, guestLocked, generation, video }) {
+      if (!reqSessionId || reqSessionId !== sessionId) return;
+      if (exportPopupState.sessionId !== reqSessionId || !exportPopupState.initialized) {
+        resetExportPopupState(reqSessionId, { generation, video });
+        return;
+      }
+
+      if (cachedSlides.length === 0 && !pptReady && !videoReady) {
+        exportPopupState.pptReady = false;
+        exportPopupState.videoReady = false;
+        exportPopupState.hasNotifiedPpt = false;
+        exportPopupState.dismissed = false;
+        hideExportReadyPopup();
+        return;
+      }
+
+      const becamePptReady = !exportPopupState.pptReady && pptReady;
+      const becameVideoReady = !exportPopupState.videoReady && videoReady;
+
+      exportPopupState.pptReady = pptReady;
+      exportPopupState.videoReady = videoReady;
+
+      const isPopupOpen = exportReadyPopup && !exportReadyPopup.classList.contains("hidden");
+      const now = Date.now();
+      const shouldNotifyPpt = becamePptReady && (!exportPopupState.hasNotifiedPpt || (!isLive && (now - exportPopupState.lastNotifiedAt) > 3000));
+
+      if (becameVideoReady || shouldNotifyPpt) {
+        if (pptReady) exportPopupState.hasNotifiedPpt = true;
+        exportPopupState.lastNotifiedAt = now;
+        exportPopupState.dismissed = false;
+        syncExportReadyPopup({ pptReady, videoReady, videoBusy, showGenBtn, guestLocked, generation, video, reanimate: true });
+        playStickSound("ready");
+        return;
+      }
+
+      if (isPopupOpen && (pptReady || videoReady)) {
+        syncExportReadyPopup({ pptReady, videoReady, videoBusy, showGenBtn, guestLocked, generation, video, reanimate: false });
+      }
+    }
 
     /* ── Mobile Drawer, Inspector Drawer & View Navigation ── */
     function closeMobileSidebar() {
@@ -5606,7 +6108,7 @@
       renderTranscript();
     }
 
-    function resetOutputsUI() {
+    function resetOutputsUI(targetSessionId = sessionId, seededPresentation = null) {
       generationPhase = "idle";
       videoPhase = "idle";
       liveImageryPhase = "idle";
@@ -5625,6 +6127,7 @@
       videoGenerateBtn.classList.add("hidden");
       videoDownloadLink.href = "#";
       videoSpinner.classList.add("hidden");
+      resetExportPopupState(targetSessionId, seededPresentation);
     }
 
     async function createNewSavedProject() {
@@ -5665,7 +6168,7 @@
         if (payload.session_id) {
           try { sessionStorage.setItem(`stick-template-prompted:${payload.session_id}`, "1"); } catch (_) { }
         }
-        resetOutputsUI();
+        resetOutputsUI(sessionId, payload.presentation || null);
         resetLocalTranscriptState([]);
         if (payload.project) upsertProjectRecord(payload.project);
         if (payload.presentation) renderPresentation(payload.presentation);
@@ -5704,7 +6207,7 @@
       sessionId = payload.session_id;
       currentProjectId = payload.project?.id || projectId;
       sessionStatus = payload.session?.status || "created";
-      resetOutputsUI();
+      resetOutputsUI(sessionId, payload.presentation || null);
       resetLocalTranscriptState(payload.transcript_history || []);
       if (payload.project) upsertProjectRecord(payload.project);
       if (payload.presentation) renderPresentation(payload.presentation, true);
@@ -5811,10 +6314,25 @@
 
     /* ── Standard Controls ── */
     videoGenerateBtn.addEventListener("click", () => requestVideoGeneration());
+    exportPopupGenVideoBtn?.addEventListener("click", () => requestVideoGeneration());
+    exportPopupCloseBtn?.addEventListener("click", () => {
+      exportPopupState.dismissed = true;
+      hideExportReadyPopup();
+    });
+    exportPopupPptxBtn?.addEventListener("click", e => handleExportDownload(e, exportPopupPptxBtn.getAttribute("href"), "presentation.pptx"));
+    exportPopupVideoBtn?.addEventListener("click", e => handleExportDownload(e, exportPopupVideoBtn.getAttribute("href"), "presentation.mp4"));
     headerExportBtn?.addEventListener("click", e => handleExportDownload(e, headerExportBtn.getAttribute("href"), "presentation.pptx"));
     downloadLink?.addEventListener("click", e => handleExportDownload(e, downloadLink.getAttribute("href"), "presentation.pptx"));
     videoDownloadLink?.addEventListener("click", e => handleExportDownload(e, videoDownloadLink.getAttribute("href"), "presentation.mp4"));
-    startButton.addEventListener("click", () => isLive ? stopLive() : startSpeechRecognition());
+    startButton.addEventListener("click", () => {
+      if (isLive) {
+        playStickSound("stop");
+        stopLive();
+      } else {
+        playStickSound("start");
+        startSpeechRecognition();
+      }
+    });
     if (muteBtn) muteBtn.addEventListener("click", toggleMute);
     if (directorMuteBtn) directorMuteBtn.addEventListener("click", toggleMute);
     if (fsMuteBtn) fsMuteBtn.addEventListener("click", toggleMute);
@@ -6049,6 +6567,11 @@
         return;
       }
       if (event.key === "Escape") {
+        if (exportReadyPopup && !exportReadyPopup.classList.contains("hidden")) {
+          exportPopupState.dismissed = true;
+          hideExportReadyPopup();
+          return;
+        }
         if (directorColumn.classList.contains("is-open")) {
           closeDirectorDrawer();
           return;
@@ -6537,6 +7060,7 @@
         sessionStatus = payload.session?.status || "created";
         updateSessionDebug(payload.session);
         if (connectionLabel !== "connecting") setConnection("disconnected", "Ready");
+        resetExportPopupState(sessionId, payload.presentation || { generation: { status: "idle" }, video: { status: "idle" } });
         if (payload.presentation) renderPresentation(payload.presentation);
         return sessionId;
       })();
@@ -7252,7 +7776,7 @@
         lastRenderedSlideId = null;
         lastRenderedBackgroundKey = null;
         lastRenderedCoverKey = null;
-        if (remainingCount === 0) resetOutputsUI();
+        if (remainingCount === 0) resetOutputsUI(sessionId, payload.presentation || { generation: { status: "idle" }, video: { status: "idle" } });
         if (payload.presentation) renderPresentation(payload.presentation, false);
         updateSaveIndicator(defaultSaveLabel(), isGuestMode && guestExportsRemaining <= 0 ? "warn" : "ready");
         refreshProjectsList().then(() => {
@@ -7478,7 +8002,7 @@
         generationStatus.textContent = generation.status === "ready" ? "Ready" : generation.status === "generating" || generation.status === "validating" ? "Generating…" : info.title;
         generationDetail.textContent = generation.message || info.detail;
 
-        const pptReady = generation.status === "ready" || (generation.status === "error" && generation.artifact_path);
+        const pptReady = Boolean(generation.status === "ready" || (generation.status === "error" && generation.artifact_path));
         if (isGuestMode) {
           generationDetail.textContent = guestExportsRemaining <= 0
             ? `Guest limit reached (${guestExportLimit}/${guestExportLimit}) — sign in to export`
@@ -7495,7 +8019,7 @@
         const video = presentation.video || {};
         videoPhase = video.status || "idle";
         const videoInfo = VIDEO_LABELS[videoPhase] || VIDEO_LABELS.idle;
-        const videoReady = video.status === "ready" && video.artifact_path;
+        const videoReady = Boolean(video.status === "ready" && video.artifact_path);
         const videoBusy = ["planning", "generating_media", "synthesizing_audio", "composing", "rendering"].includes(videoPhase);
 
         const liveImagery = presentation.live_imagery || {};
@@ -7546,6 +8070,7 @@
           lastOutputsSignature = outputsSignature;
           mountIcons(document.querySelector("#outputs-panel"));
         }
+        evaluateExportReadyPopup({ reqSessionId, pptReady, videoReady, videoBusy, showGenBtn, guestLocked, generation, video });
         scheduleGenerationPoll();
         refreshUI();
       } finally {

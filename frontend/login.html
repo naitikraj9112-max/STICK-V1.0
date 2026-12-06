@@ -371,6 +371,65 @@
       border-radius: 999px;
     }
 
+    /* Demo Deployment Notice Banner */
+    .demo-banner {
+      position: relative;
+      z-index: 41;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 7px 16px;
+      margin-bottom: 10px;
+      background: rgba(251, 191, 36, 0.085);
+      border-bottom: 1px solid rgba(251, 191, 36, 0.22);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      text-align: center;
+      line-height: 1.35;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    html[data-theme="light"] .demo-banner {
+      background: rgba(180, 83, 9, 0.075);
+      border-bottom-color: rgba(180, 83, 9, 0.20);
+      color: #434750;
+    }
+
+    .demo-banner-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(251, 191, 36, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      color: #fbbf24;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+
+    html[data-theme="light"] .demo-banner-pill {
+      background: rgba(180, 83, 9, 0.12);
+      border-color: rgba(180, 83, 9, 0.28);
+      color: #b45309;
+    }
+
+    .demo-banner-pill::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
     /* Top Glass Navbar */
     .topbar-wrap {
       position: sticky;
@@ -1141,8 +1200,15 @@
 
     /* ── Mobile iOS & Android PWA Optimizations (Desktop >1024px unchanged) ── */
     @media (max-width: 1024px) {
+      .demo-banner {
+        padding-top: max(7px, env(safe-area-inset-top, 0px));
+        padding-left: max(12px, env(safe-area-inset-left, 0px));
+        padding-right: max(12px, env(safe-area-inset-right, 0px));
+        font-size: 11.5px;
+      }
+
       .topbar-wrap {
-        padding-top: env(safe-area-inset-top, 0px);
+        padding-top: 4px;
         padding-left: max(12px, env(safe-area-inset-left, 0px));
         padding-right: max(12px, env(safe-area-inset-right, 0px));
       }
@@ -1236,6 +1302,12 @@
       </div>
       <button class="loader-skip" id="loader-skip" type="button">Enter Experience</button>
     </div>
+  </div>
+
+  <!-- Demo Deployment Notice -->
+  <div class="demo-banner" id="demo-banner" role="note" aria-label="Demo deployment notice">
+    <span class="demo-banner-pill">Demo</span>
+    <span>This is a demo deployment currently working on free models — results may vary.</span>
   </div>
 
   <!-- Sticky Glasshour Navbar -->

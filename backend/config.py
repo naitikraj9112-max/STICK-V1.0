@@ -24,9 +24,19 @@ def _resolve_optional_path(raw_value: str) -> str:
     candidate = Path(cleaned)
     return str(candidate if candidate.is_absolute() else (ROOT_DIR / candidate).resolve())
 
-DEEPSEEK_API_KEY = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
-DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
-DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
+OPENAI_API_KEY = (os.getenv("OPENAI_API_KEY") or "").strip()
+OPENAI_MODEL = (os.getenv("OPENAI_MODEL") or "").strip()
+OPENAI_BASE_URL = (os.getenv("OPENAI_BASE_URL") or "").strip()
+
+_RAW_DEEPSEEK_KEY = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
+if OPENAI_API_KEY:
+    DEEPSEEK_API_KEY = OPENAI_API_KEY
+    DEEPSEEK_MODEL = OPENAI_MODEL or "gpt-4o-mini"
+    DEEPSEEK_BASE_URL = OPENAI_BASE_URL or "https://api.openai.com/v1"
+else:
+    DEEPSEEK_API_KEY = _RAW_DEEPSEEK_KEY
+    DEEPSEEK_MODEL = (os.getenv("DEEPSEEK_MODEL") or "deepseek-chat").strip()
+    DEEPSEEK_BASE_URL = (os.getenv("DEEPSEEK_BASE_URL") or "https://api.deepseek.com").strip()
 OPENROUTER_API_KEY = (os.getenv("OPENROUTER_API_KEY") or "").strip()
 OPENROUTER_MODEL = (os.getenv("OPENROUTER_MODEL") or "").strip()
 OPENROUTER_BASE_URL = (os.getenv("OPENROUTER_BASE_URL") or "").strip()
