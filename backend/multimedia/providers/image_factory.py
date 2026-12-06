@@ -14,3 +14,12 @@ def configured_image_provider() -> ImageProvider:
     if CF_WORKER_URL:
         return CloudflareWorkerImageProvider()
     return GeminiImageProvider()
+
+
+def fallback_image_providers() -> list[ImageProvider]:
+    """Return all available configured image providers in priority order."""
+    providers: list[ImageProvider] = []
+    for candidate in (PollinationsImageProvider(), CloudflareWorkerImageProvider(), GeminiImageProvider()):
+        if candidate.available:
+            providers.append(candidate)
+    return providers

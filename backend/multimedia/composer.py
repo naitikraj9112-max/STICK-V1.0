@@ -10,6 +10,7 @@ from config import FFMPEG_PATH
 from multimedia.models import MediaAsset, VideoTimeline
 from multimedia.video_renderer import resolve_ffmpeg_executable
 from multimedia.workspace import MediaWorkspace
+from presentation_generator.scene_images import resolve_scene_image_path
 from presentation_generator.slide_paths import resolve_scene_svg
 from presentation_generator.visual_strategy import resolve_visual_plan
 from presentation_themes import normalize_theme
@@ -39,11 +40,19 @@ class VideoComposer:
         segments = []
         for item in timeline.items:
             scene = scene_by_id.get(item.scene_id, {"id": item.scene_id, "slide_index": 1})
-            visual = item.visual_asset or ""
+            visual = item.visual_asset or str((scene.get("metadata") or {}).get("image_path") or "")
+            if not visual or not Path(visual).is_file():
+                found_image = self._find_workspace_image(item.scene_id) or resolve_scene_image_path(
+                    item.scene_id, timeline.session_id
+                )
+                if found_image:
+                    visual = str(found_image)
             slide_path, slide_is_real = self.resolve_slide_asset(scene, visual_asset=visual)
             if not slide_path and item.slide_asset and Path(item.slide_asset).is_file():
                 slide_path = item.slide_asset
                 slide_is_real = True
+                if visual and Path(visual).is_file():
+                    self._overlay_visual_onto_png(Path(slide_path), scene, visual)
             render_path = self._pick_render_path(slide_path, slide_is_real, visual, item.scene_id, scene)
             segments.append(
                 {
@@ -65,6 +74,113 @@ class VideoComposer:
         }
         self.workspace.compose_manifest_path.write_text(json.dumps(manifest, indent=2))
         return manifest
+
+    def _find_workspace_image(self, scene_id: str) -> Path | None:
+        safe = scene_id.replace("/", "_").replace(":", "_")
+        images_dir = self.workspace.images_dir
+        if not images_dir.is_dir():
+            return None
+        for ext in (".png", ".jpg", ".jpeg", ".webp"):
+            candidate = images_dir / f"{safe}{ext}"
+            if candidate.is_file():
+                return candidate
+        return None
+
+    def _theme_palette_rgb(self, scene: dict) -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
+        content = scene.get("content") or {}
+        raw_theme = scene.get("theme") or content.get("deck_theme")
+        deck_theme = normalize_theme(raw_theme) if raw_theme else None
+        if deck_theme:
+            colors = deck_theme["colors"]
+            return (
+                _hex_to_rgb(colors["bg"], (250, 250, 250)),
+                _hex_to_rgb(colors["title"], (17, 24, 39)),
+                _hex_to_rgb(colors["subtitle"], (75, 85, 99)),
+                _hex_to_rgb(colors["card_bg"], (255, 255, 255)),
+                _hex_to_rgb(colors["card_border"], (229, 231, 235)),
+                _hex_to_rgb(colors["muted"], (107, 114, 128)),
+                _hex_to_rgb(deck_theme["accent_hex"], (14, 165, 233)),
+            )
+        accent_rgb = {
+            "ember": (255, 107, 74),
+            "lime": (110, 175, 40),
+            "sky": (14, 165, 233),
+            "violet": (139, 92, 246),
+            "emerald": (16, 185, 129),
+            "indigo": (99, 102, 241),
+            "noir": (17, 24, 39),
+        }.get(content.get("accent", "sky"), (14, 165, 233))
+        return (
+            (250, 250, 250),
+            (17, 24, 39),
+            (75, 85, 99),
+            (255, 255, 255),
+            (229, 231, 235),
+            (107, 114, 128),
+            accent_rgb,
+        )
+
+    def _paste_visual_on_image(
+        self,
+        image,
+        scene: dict,
+        visual_asset: str,
+        card_border_rgb: tuple[int, int, int],
+        bg_rgb: tuple[int, int, int],
+    ) -> bool:
+        plan = resolve_visual_plan(scene)
+        img_path = Path(visual_asset) if visual_asset else None
+        if not plan.visual_bounds or not img_path or not img_path.is_file():
+            return False
+        bounds = plan.visual_bounds
+        try:
+            from PIL import Image, ImageDraw, ImageOps
+
+            with Image.open(img_path) as src:
+                rgb_src = src.convert("RGB")
+                if bounds.fit == "contain":
+                    contained = ImageOps.contain(rgb_src, (bounds.width, bounds.height), method=Image.Resampling.LANCZOS)
+                    fitted = Image.new("RGB", (bounds.width, bounds.height), color=bg_rgb)
+                    offset_x = (bounds.width - contained.width) // 2
+                    offset_y = (bounds.height - contained.height) // 2
+                    fitted.paste(contained, (offset_x, offset_y))
+                else:
+                    fitted = ImageOps.fit(rgb_src, (bounds.width, bounds.height), method=Image.Resampling.LANCZOS)
+                draw = ImageDraw.Draw(image)
+                draw.rounded_rectangle(
+                    [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height],
+                    radius=16,
+                    fill=bg_rgb,
+                )
+                mask = Image.new("L", (bounds.width, bounds.height), 0)
+                ImageDraw.Draw(mask).rounded_rectangle([0, 0, bounds.width, bounds.height], radius=16, fill=255)
+                image.paste(fitted, (bounds.x, bounds.y), mask)
+                draw.rounded_rectangle(
+                    [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height],
+                    radius=16,
+                    outline=card_border_rgb,
+                    width=2,
+                )
+                return True
+        except Exception:
+            LOGGER.warning("Failed compositing slide visual %s", visual_asset, exc_info=True)
+            return False
+
+    def _overlay_visual_onto_png(self, png_path: Path, scene: dict | None, visual_asset: str) -> None:
+        if not scene or not visual_asset or not png_path.is_file() or not Path(visual_asset).is_file():
+            return
+        try:
+            from PIL import Image
+
+            bg_rgb, _, _, _, card_border_rgb, _, _ = self._theme_palette_rgb(scene)
+            with Image.open(png_path) as base_img:
+                canvas = base_img.convert("RGB")
+            if canvas.size != (1280, 720):
+                canvas = canvas.resize((1280, 720), Image.Resampling.LANCZOS)
+            if self._paste_visual_on_image(canvas, scene, visual_asset, card_border_rgb, bg_rgb):
+                canvas.save(png_path)
+        except Exception:
+            LOGGER.warning("Failed overlaying visual onto %s", png_path, exc_info=True)
 
     def resolve_slide_asset(self, scene: dict, visual_asset: str = "") -> tuple[str, bool]:
         """Return PNG path for a scene and whether it came from a real PPT SVG."""
@@ -97,8 +213,11 @@ class VideoComposer:
     def _svg_to_png(self, svg_path: Path, png_path: Path, scene: dict | None = None, visual_asset: str = "") -> bool:
         png_path.parent.mkdir(parents=True, exist_ok=True)
         for converter in (self._svg_to_png_qlmanage, self._svg_to_png_rsvg, self._svg_to_png_ffmpeg):
-            if converter(svg_path, png_path):
-                return png_path.is_file()
+            if converter(svg_path, png_path) and png_path.is_file():
+                # Ensure the generated slide visual is composited even if the SVG used a placeholder
+                # or the SVG rasterizer (e.g. FFmpeg/librsvg) skipped embedded data-URI images.
+                self._overlay_visual_onto_png(png_path, scene, visual_asset)
+                return True
         rendered = self._render_pil_slide(
             png_path,
             scene or {"id": svg_path.stem, "content": {"title": svg_path.stem}},
@@ -183,56 +302,14 @@ class VideoComposer:
 
             content = scene.get("content") or {}
             plan = resolve_visual_plan(scene)
-            deck_theme = normalize_theme(scene.get("theme") or content.get("deck_theme")) if (scene.get("theme") or content.get("deck_theme")) else None
-            if deck_theme:
-                colors = deck_theme["colors"]
-                bg_rgb = _hex_to_rgb(colors["bg"], (250, 250, 250))
-                title_rgb = _hex_to_rgb(colors["title"], (17, 24, 39))
-                sub_rgb = _hex_to_rgb(colors["subtitle"], (75, 85, 99))
-                card_bg_rgb = _hex_to_rgb(colors["card_bg"], (255, 255, 255))
-                card_border_rgb = _hex_to_rgb(colors["card_border"], (229, 231, 235))
-                muted_rgb = _hex_to_rgb(colors["muted"], (107, 114, 128))
-                accent_rgb = _hex_to_rgb(deck_theme["accent_hex"], (14, 165, 233))
-            else:
-                bg_rgb = (250, 250, 250)
-                title_rgb = (17, 24, 39)
-                sub_rgb = (75, 85, 99)
-                card_bg_rgb = (255, 255, 255)
-                card_border_rgb = (229, 231, 235)
-                muted_rgb = (107, 114, 128)
-                accent_rgb = {
-                    "ember": (255, 107, 74),
-                    "lime": (110, 175, 40),
-                    "sky": (14, 165, 233),
-                    "violet": (139, 92, 246),
-                    "emerald": (16, 185, 129),
-                    "indigo": (99, 102, 241),
-                    "noir": (17, 24, 39),
-                }.get(content.get("accent", "sky"), (14, 165, 233))
+            bg_rgb, title_rgb, sub_rgb, card_bg_rgb, card_border_rgb, muted_rgb, accent_rgb = self._theme_palette_rgb(scene)
 
             png_path.parent.mkdir(parents=True, exist_ok=True)
             image = Image.new("RGB", (1280, 720), color=bg_rgb)
             draw = ImageDraw.Draw(image)
             draw.rectangle([0, 0, 1280, 6], fill=accent_rgb)
 
-            img_path = Path(visual_asset) if visual_asset else None
-            has_visual = bool(plan.visual_bounds and img_path and img_path.is_file())
-            if has_visual and plan.visual_bounds and img_path:
-                bounds = plan.visual_bounds
-                try:
-                    with Image.open(img_path) as src:
-                        fitted = ImageOps.fit(src.convert("RGB"), (bounds.width, bounds.height), method=Image.Resampling.LANCZOS)
-                        mask = Image.new("L", (bounds.width, bounds.height), 0)
-                        ImageDraw.Draw(mask).rounded_rectangle([0, 0, bounds.width, bounds.height], radius=16, fill=255)
-                        image.paste(fitted, (bounds.x, bounds.y), mask)
-                        draw.rounded_rectangle(
-                            [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height],
-                            radius=16,
-                            outline=card_border_rgb,
-                            width=2,
-                        )
-                except Exception:
-                    has_visual = False
+            has_visual = self._paste_visual_on_image(image, scene, visual_asset, card_border_rgb, bg_rgb)
 
             eyebrow = str(content.get("eyebrow") or "").strip().upper()
             title = str(content.get("title") or scene.get("id", "Slide")).strip()

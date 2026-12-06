@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from copy import deepcopy
+from pathlib import Path
 from threading import RLock, Thread
 from uuid import uuid4
 
@@ -13,7 +14,7 @@ from multimedia.image_agent import ImageAgent
 from multimedia.models import MediaAsset, MediaPlan, MediaTaskResult, VideoGenerationResult
 from multimedia.narration_agent import NarrationAgent
 from multimedia.planner import MultimediaPlanner
-from multimedia.providers.image_factory import configured_image_provider
+from multimedia.providers.image_factory import configured_image_provider, fallback_image_providers
 from multimedia.providers.gemini_text import GeminiTextProvider
 from multimedia.providers.huggingface_video import HuggingFaceVideoProvider
 from multimedia.providers.sarvam_text import SarvamTextProvider
@@ -44,7 +45,11 @@ class MultimediaManager:
         self.session_id = session_id
         self.workspace = MediaWorkspace(session_id, artifact_dir)
         self.planner = MultimediaPlanner()
-        self.image_agent = ImageAgent(image_provider if image_provider is not None else configured_image_provider(), self.workspace)
+        self.image_agent = ImageAgent(
+            image_provider if image_provider is not None else configured_image_provider(),
+            self.workspace,
+            fallback_providers=fallback_image_providers() if image_provider is None else None,
+        )
         selected_text = text_provider or (SarvamTextProvider() if SARVAM_API_KEY else GeminiTextProvider())
         self.narration_agent = NarrationAgent(selected_text)
         self.tts_agent = TTSAgent(tts_provider if tts_provider is not None else configured_tts_provider(), self.workspace)
@@ -239,11 +244,11 @@ class MultimediaManager:
         async def run_scene(scene_plan):
             async with semaphore:
                 scene = scenes.get(scene_plan.scene_id, {"id": scene_plan.scene_id, "content": {}})
-                existing_image = (
-                    resolve_scene_image_path(scene_plan.scene_id, self.session_id)
-                    if scene_plan.needs_image
-                    else None
-                )
+                existing_image = None
+                if scene_plan.needs_image:
+                    existing_image = self.composer._find_workspace_image(scene_plan.scene_id) or resolve_scene_image_path(
+                        scene_plan.scene_id, self.session_id
+                    )
                 if existing_image:
                     image_task = asyncio.sleep(
                         0,
@@ -331,8 +336,14 @@ class MultimediaManager:
                     metadata=result.metadata,
                 )
             )
+        image_by_scene = {
+            asset.scene_id: asset.path
+            for asset in assets
+            if asset.type == "image" and asset.status == "ready" and asset.path
+        }
         for scene in scenes:
-            slide_path, slide_is_real = self.composer.resolve_slide_asset(scene)
+            visual_asset = image_by_scene.get(scene["id"], "")
+            slide_path, slide_is_real = self.composer.resolve_slide_asset(scene, visual_asset=visual_asset)
             if slide_path:
                 assets.append(
                     MediaAsset(

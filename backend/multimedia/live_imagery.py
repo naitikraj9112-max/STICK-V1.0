@@ -6,7 +6,7 @@ from threading import Lock, Thread
 from config import CF_WORKER_URL, GEMINI_API_KEY, POLLINATIONS_API_KEY
 from multimedia.image_agent import ImageAgent
 from multimedia.planner import build_scene_photo_prompt
-from multimedia.providers.image_factory import configured_image_provider
+from multimedia.providers.image_factory import configured_image_provider, fallback_image_providers
 from multimedia.workspace import MediaWorkspace
 
 from presentation_generator.visual_strategy import resolve_visual_plan
@@ -22,7 +22,11 @@ class LiveImageryManager:
     def __init__(self, session_id: str, artifact_dir=None, on_image_ready=None):
         self.session_id = session_id
         self.workspace = MediaWorkspace(session_id, artifact_dir)
-        self.image_agent = ImageAgent(configured_image_provider(), self.workspace)
+        self.image_agent = ImageAgent(
+            configured_image_provider(),
+            self.workspace,
+            fallback_providers=fallback_image_providers(),
+        )
         self._on_image_ready = on_image_ready
         self._lock = Lock()
         self._active_scene_id: str | None = None

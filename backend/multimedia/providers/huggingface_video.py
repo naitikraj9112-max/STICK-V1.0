@@ -67,7 +67,7 @@ def _extract_video_source(result: Any) -> str | None:
 def _first_visual_path(manifest: dict, scenes: list[dict] | None = None) -> str | None:
     """Return an existing local slide or generated image path to feed I2V Spaces if needed."""
     for seg in manifest.get("segments") or []:
-        for field in ("slide_asset", "visual_asset"):
+        for field in ("render_path", "slide", "visual", "slide_asset", "visual_asset"):
             candidate = str(seg.get(field) or "").strip()
             if candidate and Path(candidate).is_file():
                 return candidate

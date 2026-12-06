@@ -157,3 +157,69 @@ def test_speech_to_presentation_unwraps_rendered_state():
     assert raw["current_scene"]["content"]["title"] == "Features"
     assert raw["completed_scenes"][0]["kind"] == "hero"
     assert raw["completed_scenes"][0]["content"]["title"] == "Intro"
+
+
+def test_video_composer_overlays_visual_onto_svg_png_output():
+    with TemporaryDirectory() as tmpdir:
+        workspace = MediaWorkspace("svg-overlay", Path(tmpdir))
+        workspace.ensure()
+        svg_dir = workspace.ppt_master_svg_dir
+        svg_dir.mkdir(parents=True, exist_ok=True)
+        svg_file = svg_dir / "01_hero_introduction.svg"
+        svg_file.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"></svg>', encoding="utf-8")
+
+        visual_path = workspace.image_path("scene-hero", "png")
+        Image.new("RGB", (400, 400), color=(215, 42, 42)).save(visual_path)
+
+        composer = VideoComposer(workspace)
+        scene = {
+            "id": "scene-hero",
+            "kind": "hero",
+            "slide_index": 1,
+            "presentation_stage": "introduction",
+            "content": {"title": "Vision AI", "subtitle": "Real-time inspection"},
+        }
+
+        def fake_svg_converter(_svg, png_out):
+            Image.new("RGB", (1280, 720), color=(250, 250, 250)).save(png_out)
+            return True
+
+        with patch.object(composer, "_svg_to_png_ffmpeg", side_effect=fake_svg_converter):
+            slide_png, is_real = composer.resolve_slide_asset(scene, visual_asset=str(visual_path))
+
+        assert is_real is True
+        assert Path(slide_png).is_file()
+        with Image.open(slide_png) as rendered:
+            # Inside hero_split_visual bounds (720, 132, 464, 464) -> center (952, 364)
+            r, g, b = rendered.getpixel((952, 364))
+            assert r > 180 and g < 80 and b < 80
+
+
+def test_image_agent_falls_back_when_primary_provider_fails():
+    from multimedia.image_agent import ImageAgent
+
+    primary = MagicMock()
+    primary.available = True
+    primary.generate.side_effect = RuntimeError("402 quota exceeded")
+
+    fallback = MagicMock()
+    fallback.available = True
+
+    with TemporaryDirectory() as tmpdir:
+        workspace = MediaWorkspace("img-fallback", Path(tmpdir))
+        workspace.ensure()
+        out_img = workspace.image_path("scene-1", "png")
+
+        def ok_generate(_prompt, output_path, _corr="-"):
+            target = output_path.with_suffix(".png")
+            Image.new("RGB", (64, 64), color=(16, 185, 129)).save(target)
+            return {"path": str(target), "mime_type": "image/png", "bytes": target.stat().st_size}
+
+        fallback.generate.side_effect = ok_generate
+        agent = ImageAgent(primary, workspace, fallback_providers=[fallback])
+        res = agent.generate("scene-1", "City skyline", "corr-fb")
+
+        assert res.status == "success"
+        assert Path(res.path).is_file()
+        primary.generate.assert_called_once()
+        fallback.generate.assert_called_once()
