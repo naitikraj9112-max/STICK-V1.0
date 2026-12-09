@@ -457,7 +457,7 @@ def _visual_image_block(image_path: Path | str, bounds, clip_id: str, palette: d
         f'<g id="slide-visual" data-pptx-bounds="{bounds.x} {bounds.y} {bounds.width} {bounds.height}">'
         f'<rect x="{bounds.x}" y="{bounds.y}" width="{bounds.width}" height="{bounds.height}" rx="16" fill="{palette["placeholder_bg"]}" stroke="{palette["placeholder_border"]}" stroke-width="1.5"/>'
         f'<defs><clipPath id="{clip_id}"><rect x="{bounds.x + pad}" y="{bounds.y + pad}" width="{bounds.width - pad * 2}" height="{bounds.height - pad * 2}" rx="14"/></clipPath></defs>'
-        f'<image id="gemini-slide-visual" href="{href}" xlink:href="{href}" x="{bounds.x + pad}" y="{bounds.y + pad}" width="{bounds.width - pad * 2}" height="{bounds.height - pad * 2}" '
+        f'<image id="gemini-slide-visual" href="{href}" x="{bounds.x + pad}" y="{bounds.y + pad}" width="{bounds.width - pad * 2}" height="{bounds.height - pad * 2}" '
         f'preserveAspectRatio="{fit}" clip-path="url(#{clip_id})" data-pptx-role="hero-image"/>'
         f'</g>'
     )

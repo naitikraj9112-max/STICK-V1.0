@@ -514,7 +514,9 @@ def test_saved_project_media_after_restart_and_disconnected_session_not_reused(t
 
         with patch("communication.server.DEEPSEEK_API_KEY", "sk-test"), \
              patch("communication.server.SARVAM_API_KEY", ""), \
-             patch("memory.repository.DATABASE_URL", ""):
+             patch("memory.repository.DATABASE_URL", ""), \
+             patch("presentation_generator.generator.PPT_MASTER_ROOT", ""), \
+             patch("multimedia.live_imagery.configured_image_provider", return_value=None):
             server = start_communication_server(
                 session_manager,
                 host="127.0.0.1",
@@ -844,7 +846,9 @@ def test_guest_mode_temporary_no_memory_three_export_limit_and_cleanup(tmp_path)
 
         with patch("communication.server.DEEPSEEK_API_KEY", "sk-test"), \
              patch("communication.server.SARVAM_API_KEY", ""), \
-             patch("memory.repository.DATABASE_URL", ""):
+             patch("memory.repository.DATABASE_URL", ""), \
+             patch("presentation_generator.generator.PPT_MASTER_ROOT", ""), \
+             patch("multimedia.live_imagery.configured_image_provider", return_value=None):
             server = start_communication_server(
                 session_manager,
                 host="127.0.0.1",
@@ -938,6 +942,7 @@ def test_guest_mode_temporary_no_memory_three_export_limit_and_cleanup(tmp_path)
                 pptx_path.parent.mkdir(parents=True, exist_ok=True)
                 pptx_path.write_bytes(b"PK\x03\x04guest-pptx")
                 mp4_path.write_bytes(b"ftypmp42-guest")
+                orch.presentation_generator.cancel_pending()
                 orch.presentation_generator.last_result = GenerationResult(
                     status="ready",
                     scene_id=orch.presentation_state["current_scene"]["id"],

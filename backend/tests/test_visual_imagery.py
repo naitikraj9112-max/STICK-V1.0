@@ -76,6 +76,8 @@ def test_selective_imagery_only_on_hero_and_compact_cards():
         hero_svg = build_scene_svg(enrich_scenes_for_export({"current_scene": hero_slide, "completed_scenes": []})[0], background_image=img)
         pipe_svg = build_scene_svg(enrich_scenes_for_export({"current_scene": workflow, "completed_scenes": []})[0], background_image=img)
         assert "gemini-slide-visual" in hero_svg
+        assert 'href="data:image/png;base64,' in hero_svg
+        assert "xlink:href=" not in hero_svg
         assert "gemini-slide-visual" not in pipe_svg
 
 
