@@ -49,6 +49,65 @@ class PollinationsImageProviderTests(unittest.TestCase):
             provider = configured_image_provider()
             self.assertIsInstance(provider, PollinationsImageProvider)
 
+    def test_comma_separated_keys_failover_and_rotation(self):
+        import requests
+        import multimedia.providers.pollinations_image as pol_mod
+        from multimedia.providers.pollinations_image import PollinationsImageProvider
+
+        jpg_data = b"\xff\xd8\xff\xe0" + b"rotated-jpg"
+        seen_auth: list[str] = []
+
+        def fake_get(_url, *, headers=None, **_kwargs):
+            auth = (headers or {}).get("Authorization", "")
+            seen_auth.append(auth)
+            resp = Mock()
+            if auth in {"Bearer sk_bad", "Bearer sk_empty"}:
+                err_resp = requests.Response()
+                err_resp.status_code = 401 if auth == "Bearer sk_bad" else 402
+                resp.raise_for_status.side_effect = requests.HTTPError("rejected", response=err_resp)
+                return resp
+            resp.raise_for_status.return_value = None
+            resp.headers = {"Content-Type": "image/jpeg"}
+            resp.content = jpg_data
+            return resp
+
+        pol_mod._KEY_CURSOR = 0
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "scene.png"
+            with patch("multimedia.providers.pollinations_image.POLLINATIONS_API_KEY", "sk_bad, sk_empty, sk_good"), \
+                 patch("multimedia.providers.pollinations_image.requests.get", side_effect=fake_get):
+                result = PollinationsImageProvider().generate("Modern architecture", output)
+
+            self.assertEqual(seen_auth, ["Bearer sk_bad", "Bearer sk_empty", "Bearer sk_good"])
+            self.assertEqual(Path(result["path"]).suffix, ".jpg")
+            self.assertEqual(Path(result["path"]).read_bytes(), jpg_data)
+
+            # Consecutive calls round-robin across healthy keys
+            seen_auth.clear()
+            pol_mod._KEY_CURSOR = 0
+            with patch("multimedia.providers.pollinations_image.POLLINATIONS_API_KEY", "sk_one, sk_two"), \
+                 patch("multimedia.providers.pollinations_image.requests.get", side_effect=fake_get):
+                PollinationsImageProvider().generate("Slide one", Path(directory) / "s1")
+                PollinationsImageProvider().generate("Slide two", Path(directory) / "s2")
+            self.assertEqual(seen_auth, ["Bearer sk_one", "Bearer sk_two"])
+
+    def test_rejects_non_image_payload_and_raises_when_all_keys_fail(self):
+        import multimedia.providers.pollinations_image as pol_mod
+        from multimedia.providers.pollinations_image import PollinationsImageProvider
+
+        bad_resp = Mock()
+        bad_resp.raise_for_status.return_value = None
+        bad_resp.headers = {"Content-Type": "application/json"}
+        bad_resp.content = b'{"error":"bad"}'
+
+        pol_mod._KEY_CURSOR = 0
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("multimedia.providers.pollinations_image.POLLINATIONS_API_KEY", "sk_a,sk_b"), \
+                 patch("multimedia.providers.pollinations_image.requests.get", return_value=bad_resp) as mock_get:
+                with self.assertRaisesRegex(RuntimeError, "non-image content type"):
+                    PollinationsImageProvider().generate("Chart", Path(directory) / "bad")
+            self.assertEqual(mock_get.call_count, 2)
+
 
 # ── Multi-Slide Creation Tests ─────────────────────────────────────────────────
 
